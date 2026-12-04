@@ -14,33 +14,66 @@ The project demonstrates practical systems programming skills relevant to low-la
 - Performance measurement, profiling, and optimization.
 - Linux systems programming and benchmarking.
 
-The initial implementation will use historical market data replay rather than a live exchange connection.
+Live exchange feeds are paywalled, so the initial implementation replays historical NASDAQ TotalView-ITCH 5.0 data through a **feed simulator**: a mock market data API that releases each recorded message to the parser at the moment its original exchange timestamp says it arrived. To the parser, this behaves like a live feed.
 
 ## 2. Goals
 
 The primary goals are:
 
-1. Implement a binary market data parser supporting a subset of the NASDAQ TotalView-ITCH protocol.
-2. Implement a bounded, preallocated SPSC ring buffer using C++ atomics.
-3. Build a producer-consumer pipeline connecting the parser and a monitoring component.
-4. Instrument the pipeline to measure latency at individual stages and end-to-end.
-5. Collect throughput, latency distribution, and queue utilization statistics.
+1. Build a feed simulator that replays historical ITCH data paced by its real timestamps (with speed-up and as-fast-as-possible modes).
+2. Implement a binary market data parser supporting a subset of the NASDAQ TotalView-ITCH protocol.
+3. Implement a bounded, preallocated SPSC ring buffer using C++ atomics.
+4. Build a producer-consumer pipeline connecting the parser and a monitoring component.
+5. Instrument the pipeline to measure latency at individual stages and end-to-end.
+6. Collect throughput, latency distribution, and queue utilization statistics.
 <!-- 6. Benchmark the implementation under different configurations. -->
 <!-- 7. Investigate performance bottlenecks using Linux profiling tools. -->
-6. Document implementation decisions, correctness considerations, and experimental results.
+7. Document implementation decisions, correctness considerations, and experimental results.
 
 The emphasis is on correctness, performance, and understanding the underlying systems concepts rather than protocol completeness or production readiness.
 
 ## 3. System Architecture
 
-The system will consist of three primary components.
+The system consists of a feed simulator plus three core pipeline components.
+
+```
+ producer thread                                      consumer thread
+┌──────────────────┐   ┌──────────────┐   ┌──────┐   ┌──────────────────┐   ┌───────────┐
+│ Feed simulator   │──▶│ ITCH parser  │──▶│ SPSC │──▶│ Latency monitor  │──▶│ Reporting │
+│ (paced replay,   │   │ (decode,     │   │ ring │   │ (stamp T4, record│   │ (console, │
+│  stamps T0)      │   │  T1, T2)     │   │ (T3) │   │  samples, stats) │   │  CSV)     │
+└──────────────────┘   └──────────────┘   └──────┘   └──────────────────┘   └───────────┘
+```
+
+**Ownership.** The four core components, the SPSC ring buffer, the ITCH parser, the latency monitor, and the latency statistics calculations, are implemented by hand as the learning focus of the project. The supporting infrastructure (feed simulator, build and test setup, CLI runner, reporting and plotting, profiling scripts) is scaffolding around them.
+
+### 3.0 Feed Simulator (Mock Market Data API)
+
+Replays a historical ITCH file as if it were arriving live.
+
+Input format: NASDAQ's historical ITCH files are a stream of messages, each preceded by a 2-byte big-endian length. Every ITCH 5.0 message carries a 6-byte big-endian timestamp (nanoseconds since midnight) at byte offset 5. The simulator reads only the length prefix and this timestamp; all other decoding is the parser's job.
+
+Responsibilities:
+- Load the (decompressed) data file, or a slice of it, into memory before the run so disk I/O never sits in the measured path.
+- Frame messages using the length prefix and expose each one as a byte span.
+- Pace delivery so that message *i* is released at `replay_start + (ts_i - ts_0) / speed`.
+- Support pacing modes: real time (`--speed 1`), accelerated (`--speed N`), and unpaced (`--speed max`, as fast as possible, used for throughput experiments).
+- Use a busy-wait on the monotonic clock for pacing; sleeping is too coarse at microsecond scale.
+- Stamp T0 when a message is released, and record pacing lag (actual minus scheduled release) so a slow simulator can be distinguished from a slow pipeline.
+- Optionally restrict replay to a time window (for example, 09:30 to 09:35) or a message-count limit.
+
+The simulator runs on the producer thread and is pulled by the parser (`next()` returns the next message once it is due), so it adds no extra queue or thread.
+
+A companion **slice tool** cuts a small, valid fixture (a few MB, whole messages only) out of a full-day file for unit tests and CI.
+
+*Optional extension:* publish the replay over a UDP socket (MoldUDP64-style framing) so the parser reads from the network like a real feed handler.
 
 ### 3.1 Market Data Parser (Producer)
 
-Responsible for reading and decoding binary market data messages.
+Responsible for decoding binary market data messages.
 
 Responsibilities:
-- Read binary market data from a historical data file.
+- Receive raw ITCH messages from the feed simulator.
 - Parse supported message types.
 - Validate message lengths and fields.
 - Decode binary fields into structured C++ representations.
@@ -48,7 +81,21 @@ Responsibilities:
 - Assign sequence numbers to events.
 - Publish decoded events to the SPSC ring buffer.
 
-The initial implementation will support a limited subset of ITCH message types sufficient to demonstrate binary parsing and event processing.
+The initial implementation will support a limited subset of ITCH message types sufficient to demonstrate binary parsing and event processing:
+
+| Priority | Type | Message |
+|---|---|---|
+| Required | `S` | System Event |
+| Required | `A` | Add Order (no MPID) |
+| Required | `E` | Order Executed |
+| Required | `X` | Order Cancel |
+| Required | `D` | Order Delete |
+| Stretch | `R` | Stock Directory (maps stock locate to symbol) |
+| Stretch | `F` | Add Order with MPID |
+| Stretch | `U` | Order Replace |
+| Stretch | `P` | Trade (non-cross) |
+
+Unsupported message types are skipped using their length and counted, not treated as errors.
 
 ### 3.2 SPSC Ring Buffer
 
@@ -83,6 +130,23 @@ Responsibilities:
 
 The monitoring component should avoid unnecessary allocations and expensive operations in its hot path.
 
+### 3.4 Interface Contracts
+
+The scaffolding defines these boundaries as headers with stubs, so each core component can be built and tested on its own. Exact signatures may change during implementation; the contracts below are the intent.
+
+- **Raw message** (simulator → parser): a non-owning byte span over one ITCH message, plus its exchange timestamp and T0.
+- **Event** (parser → ring buffer → monitor): a fixed-size, trivially copyable struct holding the sequence number, message type, stock locate, exchange timestamp, the decoded fields for the supported types, and the T0–T3 timestamps. No pointers into the input buffer, no heap members.
+- **Queue**: `bool try_push(const T&)`, `bool try_pop(T&)`, and an approximate size for occupancy stats. The SPSC ring buffer and the mutex baseline both satisfy this, expressed as a C++20 concept, so the pipeline is templated on the queue type and experiments can swap them with no other changes. Capacity is a power of two, fixed at construction.
+- **Parser**: takes a raw message, fills an `Event`, and returns a result code (ok, unsupported type, malformed).
+- **Latency recorder**: a preallocated sample buffer per measured interval, with a fixed sample capacity set before the run; no allocation while recording.
+- **Statistics**: a pure function from a span of samples to a summary (min, mean, percentiles, max, standard deviation), so it can be unit-tested against known distributions.
+
+### 3.5 Reporting and Display
+
+- **Console summary** at the end of each run: a table of latency percentiles for each stage and end-to-end, plus throughput, queue statistics, and pacing lag.
+- **CSV output**: one summary row per run (for comparing experiments) and, optionally, raw per-event samples.
+- **Plots**: a Python script (pandas and matplotlib) that reads the CSVs and draws latency histograms, percentile (CDF) curves on a log scale, and side-by-side experiment comparisons for the README.
+
 ## 4. Data Flow and Instrumentation
 
 The initial architecture will use two threads within a single process.
@@ -97,7 +161,7 @@ The following timestamps will be recorded:
 
 | Timestamp | Description |
 |---|---|
-| T0 | Input data becomes available to the parser |
+| T0 | Feed simulator releases the message (input becomes available to the parser) |
 | T1 | Parsing begins |
 | T2 | Parsing completes |
 | T3 | Event is published to the ring buffer |
@@ -110,7 +174,7 @@ The following latency measurements will be calculated:
 - **Queue latency:** T4 - T3
 - **End-to-end pipeline latency:** T4 - T0
 
-Use a monotonic clock such as `std::chrono::steady_clock`.
+Use a monotonic clock such as `std::chrono::steady_clock`. Reading the CPU timestamp counter directly (`rdtsc`) is a possible later experiment once the baseline works.
 
 End-to-end latency should be measured directly for each event rather than estimated by adding individual stage percentiles.
 
@@ -157,7 +221,7 @@ The system will report:
 
 ### 5.4 System-Level Statistics
 
-Where practical, external profiling will collect:
+Where practical, external profiling will collect the following. These require `perf` on a Linux machine with access to hardware counters (see Section 7.1):
 
 - CPU utilization.
 - Context switches.
@@ -170,6 +234,8 @@ Where practical, external profiling will collect:
 ## 6. Benchmarking and Experiments
 
 A major deliverable is a reproducible benchmark suite that investigates how implementation choices affect throughput and latency.
+
+Throughput experiments run the simulator unpaced (`--speed max`). Latency experiments run it paced, so the queue is not permanently saturated. All reported benchmark numbers come from a bare-metal Linux machine; numbers from macOS or Docker are for development only.
 
 ### Experiment 1: Mutex Queue vs. SPSC Ring Buffer
 
@@ -217,13 +283,14 @@ Investigate the tradeoff between throughput and individual-event latency.
 
 Compare benchmark results with and without CPU affinity.
 
-Investigate scheduling variability, CPU migrations, and latency consistency.
+Investigate scheduling variability, CPU migrations, and latency consistency. Requires Linux (`taskset`, `pthread_setaffinity_np`); macOS treats affinity only as a hint.
 
 ## 7. Technologies and Tools
 
 **Language and build system**
 - C++20
-- CMake
+- CMake, with presets for `debug`, `release`, `asan` (Address + UndefinedBehavior sanitizers), and `tsan`
+- Compiled with both GCC and Clang
 
 **Concurrency and memory management**
 - `std::atomic`
@@ -243,11 +310,57 @@ Investigate scheduling variability, CPU migrations, and latency consistency.
 - `taskset`
 
 **Testing and correctness**
-- Unit tests
+- GoogleTest for unit tests (fetched by CMake, nothing to install)
 - Randomized tests where appropriate
 - ThreadSanitizer
 - AddressSanitizer
 - UndefinedBehaviorSanitizer
+- Google Benchmark for microbenchmarks (optional, benchmark phase)
+
+**Continuous integration**
+- GitHub Actions on Ubuntu: build and test with GCC and Clang, plus the ASan/UBSan and TSan presets, on every pull request
+
+**Reporting**
+- Python 3 with pandas and matplotlib for plots
+
+### 7.1 Development Environment
+
+| Phase | Where | Used for |
+|---|---|---|
+| Day-to-day development | macOS (Apple clang) | Editing, quick builds, unit tests |
+| Linux build and test | Docker (Ubuntu 24.04, GCC and Clang) on the Mac | Matching the CI environment, sanitizers, Linux-only code paths |
+| Benchmarking and profiling | Bare-metal x86-64 Linux machine (rented or spare, only during the benchmark phase) | All reported numbers, `perf`, `taskset`, CPU isolation |
+
+Production trading systems run almost exclusively on Linux, so the benchmark phase deliberately uses Linux tooling. A Docker container on macOS runs inside a VM, which usually cannot reach hardware performance counters and has unrealistic scheduling, so it is not used for reported numbers. Code stays portable: Linux-only features (affinity, `perf`) sit behind small wrappers that compile to no-ops on macOS.
+
+### 7.2 Market Data
+
+- Source: NASDAQ's free historical TotalView-ITCH 5.0 files at <https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH> (one full trading day per file, 3.5 to 18 GB gzipped).
+- Default file: `07302019.NASDAQ_ITCH50.gz` (about 3.7 GB gzipped), one of the smallest full days.
+- Specification: [Nasdaq TotalView-ITCH 5.0](https://nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHspecification.pdf).
+- Data files live in `data/` and are never committed (`.gitignore`). A small fixture produced by the slice tool is committed for tests and CI if its size allows; otherwise tests use synthetic messages.
+
+### 7.3 Repository Layout
+
+```
+markettick/
+├── CMakeLists.txt, CMakePresets.json
+├── include/markettick/      # public headers: event, queue concept, parser, ring buffer, monitor, stats
+├── src/
+│   ├── feed/                # feed simulator and slice tool
+│   ├── parser/              # ITCH parser               (core)
+│   ├── queue/               # SPSC ring buffer, mutex queue (core)
+│   ├── monitor/             # latency monitor, recorder  (core)
+│   ├── stats/               # statistics calculations    (core)
+│   └── report/              # console table and CSV output
+├── apps/                    # markettick CLI runner, slice tool
+├── tests/                   # GoogleTest suites per component
+├── bench/                   # benchmark configs and experiment scripts
+├── scripts/                 # plotting, perf and taskset helpers
+├── docker/                  # Linux dev container
+├── data/                    # ITCH files (git-ignored)
+└── .github/workflows/       # CI
+```
 
 ## 8. Scope and Constraints
 
@@ -255,7 +368,7 @@ The initial implementation is intentionally limited to a two-week development pe
 
 ### Included in Scope
 
-- Historical binary market data replay.
+- Historical binary market data replay through a feed simulator paced by real timestamps.
 - Subset of NASDAQ TotalView-ITCH message parsing.
 - Single-producer/single-consumer architecture.
 - Custom bounded SPSC ring buffer.
@@ -273,6 +386,7 @@ The following features will not be implemented in the initial version:
 
 - Full NASDAQ ITCH protocol support.
 - Live exchange connectivity.
+- Network (UDP/TCP) delivery of the simulated feed (planned as the first optional extension).
 - Actual order submission or trading.
 - Complete limit order book implementation.
 - Multiple producers or consumers.
@@ -287,15 +401,18 @@ These may be considered future extensions.
 
 ## 9. Two-Week Development Schedule
 
+Before Day 1, the scaffolding is put in place: repository layout, CMake and tests, CI, Docker image, feed simulator, slice tool, CLI runner, and reporting. Core components start as stubs.
+
 | Period | Tasks |
 |---|---|
+| Day 0 | Download data; review scaffolding; run the simulator end to end with stub components |
 | Days 1–2 | Research ITCH format; implement basic binary parser |
 | Days 3–4 | Add supported message types, validation, and parser tests |
 | Days 5–6 | Implement SPSC ring buffer and correctness tests |
 | Day 7 | Integrate parser and consumer threads |
 | Days 8–9 | Implement timestamp instrumentation and statistics |
-| Days 10–11 | Implement benchmarks and comparison experiments |
-| Days 12–13 | Profile, investigate bottlenecks, and optimize |
+| Days 10–11 | Implement benchmarks and comparison experiments; set up the Linux benchmark machine |
+| Days 12–13 | Profile on Linux, investigate bottlenecks, and optimize |
 | Day 14 | Documentation, graphs, cleanup, and final validation |
 
 The schedule prioritizes a working end-to-end system before performance optimization.
@@ -306,6 +423,8 @@ If implementation takes longer than expected, reduce the number of supported mes
 
 The project is considered complete when the following deliverables are available:
 
+- [ ] Feed simulator replaying historical ITCH data paced by real timestamps, with speed-up and unpaced modes.
+- [ ] CI passing on Linux with GCC, Clang, and sanitizer builds.
 - [ ] Binary market data parser supporting selected ITCH message types.
 - [ ] Custom SPSC ring buffer with correct atomic synchronization.
 - [ ] Unit and stress tests for the ring buffer.
@@ -317,7 +436,7 @@ The project is considered complete when the following deliverables are available
 - [ ] Throughput and queue utilization statistics.
 - [ ] Reproducible benchmark suite.
 - [ ] At least three documented performance experiments.
-- [ ] Linux profiling results.
+- [ ] Linux profiling results from a bare-metal machine.
 - [ ] README with architecture diagrams and performance analysis.
 
 ## 11. Expected Outcome
