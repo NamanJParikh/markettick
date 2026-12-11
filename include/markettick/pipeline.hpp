@@ -75,10 +75,12 @@ PipelineResult run_pipeline(FeedSimulator& feed, P& parser, Q& queue, M& monitor
                             const PipelineConfig& config = {}) {
     PipelineResult result;
     std::atomic<bool> producer_done{false};
+    std::atomic<bool> consumer_ready{false};
 
     std::thread consumer([&] {
         ConsumerStats& stats = result.consumer;
         if (config.consumer_cpu >= 0) stats.pinned = pin_current_thread(config.consumer_cpu);
+        consumer_ready.store(true, std::memory_order_release);
 
         Event ev;
         while (true) {
@@ -98,6 +100,11 @@ PipelineResult run_pipeline(FeedSimulator& feed, P& parser, Q& queue, M& monitor
             }
         }
     });
+
+    // Don't start the feed until the consumer is running, so thread start-up time doesn't show
+    // up as queue latency (or, under FullPolicy::drop, as a burst of drops).
+    while (!consumer_ready.load(std::memory_order_acquire)) {
+    }
 
     result.start_ns = now_ns();
     {
