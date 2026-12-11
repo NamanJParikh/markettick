@@ -44,6 +44,7 @@ markettick_add_test(test_feed markettick_feed)
 markettick_add_test(test_pipeline markettick_report)
 
 # Real NASDAQ data checks: skipped unless MARKETTICK_ITCH_FILE is set (see scripts/check_real_data.sh).
+# The real-data window here defaults to 09:30-09:31; the script passes its own window.
 add_executable(test_real_data test_real_data.cpp)
-target_link_libraries(test_real_data PRIVATE markettick_feed GTest::gtest_main)
+target_link_libraries(test_real_data PRIVATE markettick_report GTest::gtest_main)
 gtest_discover_tests(test_real_data DISCOVERY_TIMEOUT 30 PROPERTIES TIMEOUT 1800 LABELS real_data)

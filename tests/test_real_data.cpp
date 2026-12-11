@@ -5,6 +5,9 @@
 //
 //   MARKETTICK_ITCH_FILE=data/07302019.NASDAQ_ITCH50 ./build/asan/tests/test_real_data
 //
+// The DISABLED_ tests at the bottom exercise the hand-implemented components on real data; enable
+// them as the parser, queues and monitor are implemented.
+//
 // Optional: MARKETTICK_ITCH_START / MARKETTICK_ITCH_END (HH:MM[:SS]) choose the replay window used
 // by the slice and replay checks; default 09:30 to 09:31.
 
@@ -22,7 +25,12 @@
 #include "markettick/feed_simulator.hpp"
 #include "markettick/itch_file_tools.hpp"
 #include "markettick/itch_framing.hpp"
+#include "markettick/itch_parser.hpp"
+#include "markettick/latency_monitor.hpp"
 #include "markettick/mapped_file.hpp"
+#include "markettick/mutex_queue.hpp"
+#include "markettick/pipeline.hpp"
+#include "markettick/spsc_ring_buffer.hpp"
 
 namespace mt = markettick;
 namespace itch = markettick::itch;
@@ -188,4 +196,69 @@ TEST_F(RealData, PacedReplayRunsAndReportsLag) {
               << static_cast<double>(s.last_release_ns - s.first_release_ns) / 1e9
               << " s, pacing lag mean " << s.lag_mean_ns << " ns, max " << s.lag_max_ns
               << " ns, >10us " << s.lag_over_10us << "\n";
+}
+
+// ----------------------------------------------------------------- core components on real data
+
+TEST_F(RealData, DISABLED_ParserHandlesEveryMessageInTheWindow) {
+    mt::FeedConfig cfg;
+    cfg.unpaced = true;
+    cfg.start_ns = g_start;
+    cfg.end_ns = g_end;
+    mt::FeedSimulator feed(g_file->bytes(), cfg);
+
+    mt::ItchParser parser;
+    mt::RawMessage m;
+    std::uint64_t n = 0;
+    while (feed.next(m)) {
+        mt::Event ev;
+        const auto r = parser.parse(m, ev);
+        ASSERT_NE(r, mt::ParseResult::malformed)
+            << "message " << n << " type '" << static_cast<char>(m.bytes[0]) << "' length "
+            << m.bytes.size() << " at " << itch::format_time_of_day(m.exchange_ts_ns);
+        if (r == mt::ParseResult::ok) {
+            ASSERT_EQ(ev.msg_type, static_cast<char>(m.bytes[0]));
+            ASSERT_EQ(ev.exchange_ts_ns, m.exchange_ts_ns);
+        }
+        ++n;
+    }
+    const auto& c = parser.counters();
+    EXPECT_EQ(c.ok + c.unsupported, n);
+    EXPECT_GT(c.ok, 0u) << "no supported messages parsed";
+    std::cerr << "[ real data ] parser: " << c.ok << " ok, " << c.unsupported << " unsupported\n";
+}
+
+template <typename Q>
+void run_real_pipeline() {
+    mt::FeedConfig cfg;
+    cfg.unpaced = true;
+    cfg.start_ns = g_start;
+    cfg.end_ns = g_end;
+    mt::FeedSimulator feed(g_file->bytes(), cfg);
+
+    mt::ItchParser parser;
+    Q queue(4096);
+    mt::LatencyMonitor monitor(1'000'000);  // samples beyond this are counted as dropped
+    const auto r = mt::run_pipeline(feed, parser, queue, monitor);
+    const auto report = monitor.finish();
+
+    EXPECT_GT(r.producer.published, 0u);
+    EXPECT_EQ(r.producer.malformed, 0u);
+    EXPECT_EQ(r.consumer.consumed, r.producer.published);
+    EXPECT_EQ(report.events_processed, r.consumer.consumed);
+    EXPECT_EQ(report.events_missing, 0u);
+    EXPECT_GT(report.end_to_end.count, 0u);
+    EXPECT_LE(report.end_to_end.min, report.end_to_end.p50);
+    EXPECT_LE(report.end_to_end.p50, report.end_to_end.p99);
+    EXPECT_LE(report.end_to_end.p99, report.end_to_end.max);
+    std::cerr << "[ real data ] pipeline: " << r.consumer.consumed << " events, e2e p50 "
+              << report.end_to_end.p50 << " ns, p99 " << report.end_to_end.p99 << " ns\n";
+}
+
+TEST_F(RealData, DISABLED_FullPipelineWithSpscRingBuffer) {
+    run_real_pipeline<mt::SpscRingBuffer<mt::Event>>();
+}
+
+TEST_F(RealData, DISABLED_FullPipelineWithMutexQueue) {
+    run_real_pipeline<mt::MutexQueue<mt::Event>>();
 }

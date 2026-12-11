@@ -20,6 +20,14 @@ cmake --build --preset debug  # build
 ctest --preset debug          # run tests
 ```
 
+The tools (`itch-tool`, `markettick`) are built by every preset. The examples below use the
+optimized `release` build, since replay speed and latency numbers from a `debug` build are not
+meaningful. Build it once alongside your debug build:
+
+```sh
+cmake --preset release && cmake --build --preset release
+```
+
 | Preset | Use |
 |---|---|
 | `debug` | Day-to-day development |
@@ -57,14 +65,22 @@ implement each piece, or run them early with:
 
 See [data/README.md](data/README.md) for downloading a NASDAQ ITCH sample day. Data files are git-ignored.
 
-CI has no market data, so it tests the feed and file tools on synthetic messages. To run the same
-kind of checks on a real file (clean framing end to end, only valid ITCH 5.0 types, timestamps in
-order, windowed replay, slice round trip, paced replay), built with ASan/UBSan:
+CI has no market data, so its tests run on synthetic messages. `check_real_data.sh` runs what CI
+runs against a real file: for each CI preset (`release`, `asan`, `tsan`) it builds with `-Werror` and
+runs the full `ctest` suite with the real-data tests switched on.
 
 ```sh
-scripts/check_real_data.sh data/07302019.NASDAQ_ITCH50              # window 09:30-09:31
-scripts/check_real_data.sh data/07302019.NASDAQ_ITCH50 09:30 09:35  # custom window
+scripts/check_real_data.sh data/07302019.NASDAQ_ITCH50                        # your compiler, ~minutes
+scripts/check_real_data.sh data/07302019.NASDAQ_ITCH50 --docker               # + GCC and Clang on Linux
+scripts/check_real_data.sh data/07302019.NASDAQ_ITCH50 --start 09:30 --end 10:00
+scripts/check_real_data.sh data/07302019.NASDAQ_ITCH50 --full                 # whole file for every preset
 ```
+
+`release` reads the whole file; `asan` and `tsan` read a slice of the window (default 09:30-09:35,
+plus the day's S/R preamble), since sanitizers make a full-day scan slow. The real-data tests check
+framing, message types, timestamp order, windowed replay, slicing and paced replay, and (disabled
+until those components exist) that the parser handles every real message and the full pipeline runs
+on real data with both queues. Builds go to `build/realdata-*/`.
 
 ## Feed simulator and itch-tool
 
@@ -73,7 +89,8 @@ feed: `next()` busy-waits until each message's original timestamp comes due (sca
 stamps T0, and returns the raw message. It also supports an unpaced mode, a time window, a message
 limit, and a cap on long gaps. See plan.md section 3.0.
 
-`itch-tool` uses the same code from the command line:
+`itch-tool` uses the same code from the command line (build the `release` preset first, see
+[Building](#building)):
 
 ```sh
 B=build/release/itch-tool
@@ -91,7 +108,8 @@ machine can replay. Expect it to be noisy on macOS and in Docker.
 
 `markettick` runs the whole pipeline on an ITCH file and prints latency percentiles per stage,
 throughput, and queue statistics. It needs the core components implemented (it exits with a clear
-message while the queue is still a stub).
+message while the queue is still a stub). Use the `release` build here, or `bench` on the benchmark
+machine; `debug` numbers are not meaningful.
 
 ```sh
 M=build/release/markettick
