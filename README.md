@@ -57,6 +57,15 @@ implement each piece, or run them early with:
 
 See [data/README.md](data/README.md) for downloading a NASDAQ ITCH sample day. Data files are git-ignored.
 
+CI has no market data, so it tests the feed and file tools on synthetic messages. To run the same
+kind of checks on a real file (clean framing end to end, only valid ITCH 5.0 types, timestamps in
+order, windowed replay, slice round trip, paced replay), built with ASan/UBSan:
+
+```sh
+scripts/check_real_data.sh data/07302019.NASDAQ_ITCH50              # window 09:30-09:31
+scripts/check_real_data.sh data/07302019.NASDAQ_ITCH50 09:30 09:35  # custom window
+```
+
 ## Feed simulator and itch-tool
 
 `FeedSimulator` (`include/markettick/feed_simulator.hpp`) replays a memory-mapped ITCH file as a live

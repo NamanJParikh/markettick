@@ -12,6 +12,18 @@ else()
     set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
     set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
     FetchContent_MakeAvailable(googletest)
+
+    # Newer Clang (Apple clang 21+) warns about char8_t -> char32_t inside GoogleTest's own
+    # gtest-printers.h. It's third-party code and harmless, so silence it for GoogleTest only.
+    include(CheckCXXCompilerFlag)
+    check_cxx_compiler_flag(-Wcharacter-conversion MARKETTICK_HAS_WCHARACTER_CONVERSION)
+    if(MARKETTICK_HAS_WCHARACTER_CONVERSION)
+        foreach(t gtest gtest_main gmock gmock_main)
+            if(TARGET ${t})
+                target_compile_options(${t} PRIVATE -Wno-character-conversion)
+            endif()
+        endforeach()
+    endif()
 endif()
 
 include(GoogleTest)
@@ -30,3 +42,8 @@ markettick_add_test(test_latency_stats markettick_stats)
 markettick_add_test(test_latency_recorder markettick_monitor)
 markettick_add_test(test_feed markettick_feed)
 markettick_add_test(test_pipeline markettick_report)
+
+# Real NASDAQ data checks: skipped unless MARKETTICK_ITCH_FILE is set (see scripts/check_real_data.sh).
+add_executable(test_real_data test_real_data.cpp)
+target_link_libraries(test_real_data PRIVATE markettick_feed GTest::gtest_main)
+gtest_discover_tests(test_real_data DISCOVERY_TIMEOUT 30 PROPERTIES TIMEOUT 1800 LABELS real_data)

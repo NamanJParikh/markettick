@@ -19,6 +19,7 @@ struct FileSummary {
     std::array<std::uint64_t, 256> count_by_type{};
     std::uint64_t first_ts_ns = 0;
     std::uint64_t last_ts_ns = 0;
+    std::uint64_t out_of_order = 0;  ///< Messages whose timestamp is earlier than the previous one.
     FrameStatus final_status = FrameStatus::end;  ///< Anything but `end` means a bad tail.
     std::size_t final_offset = 0;
 };
