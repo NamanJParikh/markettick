@@ -94,6 +94,7 @@ int cmd_info(const Args& a) {
               << "bytes:      " << file.bytes().size() << "\n"
               << "first ts:   " << itch::format_time_of_day(s.first_ts_ns) << "\n"
               << "last ts:    " << itch::format_time_of_day(s.last_ts_ns) << "\n"
+              << "out of order: " << s.out_of_order << "\n"
               << "ended with: " << status_name(s.final_status) << " at offset " << s.final_offset
               << "\n\ncount by type:\n";
     for (int t = 0; t < 256; ++t) {

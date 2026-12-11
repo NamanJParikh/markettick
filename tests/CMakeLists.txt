@@ -30,3 +30,8 @@ markettick_add_test(test_latency_stats markettick_stats)
 markettick_add_test(test_latency_recorder markettick_monitor)
 markettick_add_test(test_feed markettick_feed)
 markettick_add_test(test_pipeline markettick_report)
+
+# Real NASDAQ data checks: skipped unless MARKETTICK_ITCH_FILE is set (see scripts/check_real_data.sh).
+add_executable(test_real_data test_real_data.cpp)
+target_link_libraries(test_real_data PRIVATE markettick_feed GTest::gtest_main)
+gtest_discover_tests(test_real_data DISCOVERY_TIMEOUT 30 PROPERTIES TIMEOUT 1800 LABELS real_data)

@@ -12,7 +12,11 @@ FileSummary summarize(std::span<const std::byte> data) noexcept {
         s.final_offset = offset;
         s.final_status = read_frame(data, offset, f);
         if (s.final_status != FrameStatus::ok) break;
-        if (s.messages == 0) s.first_ts_ns = f.timestamp_ns;
+        if (s.messages == 0) {
+            s.first_ts_ns = f.timestamp_ns;
+        } else if (f.timestamp_ns < s.last_ts_ns) {
+            ++s.out_of_order;
+        }
         s.last_ts_ns = f.timestamp_ns;
         ++s.messages;
         s.bytes += f.body.size();
