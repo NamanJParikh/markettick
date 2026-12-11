@@ -2,12 +2,16 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 #include "markettick/clock.hpp"
 #include "markettick/event.hpp"
 #include "markettick/latency_stats.hpp"
 
 namespace markettick {
+
+/// The measured intervals (plan.md section 4).
+enum class Stage : std::uint8_t { parse, publish, queue, end_to_end };
 
 /// Everything the monitor reports at the end of a run (plan.md sections 5.1-5.3).
 /// Reporting (console table, CSV) is built on top of this struct.
@@ -41,6 +45,10 @@ public:
 
     /// Off the hot path: compute statistics once the run is over.
     MonitorReport finish();
+
+    /// Raw samples for one stage, valid after finish(). Used to write per-sample CSVs for the
+    /// histogram and CDF plots. Order does not matter (finish() may have sorted them).
+    [[nodiscard]] std::span<const Nanos> samples(Stage stage) const noexcept;
 };
 
 }  // namespace markettick

@@ -61,10 +61,21 @@ add_library(markettick_feed
     src/feed/feed_simulator.cpp)
 target_link_libraries(markettick_feed PUBLIC markettick_types)
 
+add_library(markettick_platform src/platform/platform.cpp)
+target_link_libraries(markettick_platform PUBLIC markettick_types Threads::Threads)
+
+# Pipeline (header-only template) plus console/CSV reporting.
+add_library(markettick_report src/report/report.cpp)
+target_link_libraries(markettick_report PUBLIC
+    markettick_feed markettick_parser markettick_monitor markettick_queue markettick_platform)
+
 # ---------------------------------------------------------------------------
 # Executables
 add_executable(itch-tool apps/itch_tool.cpp)
 target_link_libraries(itch-tool PRIVATE markettick_feed)
+
+add_executable(markettick apps/markettick.cpp)
+target_link_libraries(markettick PRIVATE markettick_report)
 
 # ---------------------------------------------------------------------------
 if(MARKETTICK_BUILD_TESTS)

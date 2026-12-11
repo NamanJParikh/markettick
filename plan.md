@@ -353,10 +353,9 @@ markettick/
 │   ├── monitor/             # latency monitor, recorder  (core)
 │   ├── stats/               # statistics calculations    (core)
 │   └── report/              # console table and CSV output
-├── apps/                    # markettick CLI runner, slice tool
+├── apps/                    # markettick (pipeline runner), itch-tool (info, slice, replay)
 ├── tests/                   # GoogleTest suites per component
-├── bench/                   # benchmark configs and experiment scripts
-├── scripts/                 # plotting, perf and taskset helpers
+├── scripts/                 # plotting, perf helper, experiments/ (one script per experiment)
 ├── docker/                  # Linux dev container
 ├── data/                    # ITCH files (git-ignored)
 └── .github/workflows/       # CI
