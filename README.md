@@ -57,6 +57,27 @@ implement each piece, or run them early with:
 
 See [data/README.md](data/README.md) for downloading a NASDAQ ITCH sample day. Data files are git-ignored.
 
+## Feed simulator and itch-tool
+
+`FeedSimulator` (`include/markettick/feed_simulator.hpp`) replays a memory-mapped ITCH file as a live
+feed: `next()` busy-waits until each message's original timestamp comes due (scaled by `speed`),
+stamps T0, and returns the raw message. It also supports an unpaced mode, a time window, a message
+limit, and a cap on long gaps. See plan.md section 3.0.
+
+`itch-tool` uses the same code from the command line:
+
+```sh
+B=build/release/itch-tool
+$B info   data/07302019.NASDAQ_ITCH50                    # counts by type, time range, tail check
+$B slice  data/07302019.NASDAQ_ITCH50 data/open5m.itch \
+          --start 09:30 --end 09:35                       # keeps S/R messages from earlier too
+$B replay data/open5m.itch --speed 1                       # simulator only: rate and pacing lag
+$B replay data/open5m.itch --speed max                     # unpaced
+```
+
+Pacing lag (how late each message is released compared with its schedule) shows how precisely this
+machine can replay. Expect it to be noisy on macOS and in Docker.
+
 ## Layout
 
 ```
