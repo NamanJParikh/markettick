@@ -11,4 +11,8 @@ void LatencyMonitor::on_event([[maybe_unused]] const Event& event, [[maybe_unuse
 
 MonitorReport LatencyMonitor::finish() { return {}; }
 
+std::span<const Nanos> LatencyMonitor::samples([[maybe_unused]] Stage stage) const noexcept {
+    return {};
+}
+
 }  // namespace markettick

@@ -78,6 +78,40 @@ $B replay data/open5m.itch --speed max                     # unpaced
 Pacing lag (how late each message is released compared with its schedule) shows how precisely this
 machine can replay. Expect it to be noisy on macOS and in Docker.
 
+## Running the pipeline
+
+`markettick` runs the whole pipeline on an ITCH file and prints latency percentiles per stage,
+throughput, and queue statistics. It needs the core components implemented (it exits with a clear
+message while the queue is still a stub).
+
+```sh
+M=build/release/markettick
+$M data/open5m.itch --speed max --label spsc-max          # throughput: unpaced
+$M data/open5m.itch --speed 1 --label spsc-1x \
+   --csv results/summary.csv --samples results/spsc-1x.csv  # latency: paced, save results
+$M data/open5m.itch --queue mutex --capacity 1024 --on-full drop --producer-cpu 2 --consumer-cpu 3
+```
+
+Run `markettick --help` for every option. `--csv` appends one row per run (every setting plus every
+statistic), so a single file collects all variants of an experiment. `--samples` writes raw
+per-event latencies for the distribution plots.
+
+## Plots, experiments, and profiling
+
+```sh
+pip install pandas matplotlib
+scripts/plot_latency.py compare results/summary.csv -o compare.png      # p50/p99/p99.9 per run
+scripts/plot_latency.py pctl results/spsc-1x.csv results/mutex-1x.csv -o pctl.png   # tail latency
+scripts/plot_latency.py hist results/spsc-1x.csv -o hist.png            # log-scale histogram
+
+scripts/experiments/exp1_queue_compare.sh data/open5m.itch              # experiment 1, end to end
+scripts/perf_stat.sh spsc -- data/open5m.itch --speed max               # perf counters (Linux)
+```
+
+`exp1_queue_compare.sh` is a template for the other experiments in plan.md section 6: same input,
+one variable changed, each run labelled. Benchmark with the `bench` preset on bare-metal Linux;
+results go to `results/` (git-ignored).
+
 ## Layout
 
 ```
