@@ -9,4 +9,10 @@ curl -o data/07302019.NASDAQ_ITCH50.gz \
 gunzip -k data/07302019.NASDAQ_ITCH50.gz
 ```
 
+Then cut a small window to work with (whole day replays at speed 1 take 16 hours):
+
+```sh
+build/release/itch-tool slice data/07302019.NASDAQ_ITCH50 data/open5m.itch --start 09:30 --end 09:35
+```
+
 Source listing: <https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH>

@@ -53,6 +53,19 @@ add_library(markettick_monitor
     src/monitor/latency_monitor.cpp)
 target_link_libraries(markettick_monitor PUBLIC markettick_types markettick_stats)
 
+# Feed simulator, ITCH framing, and file tools (infrastructure, not a core component).
+add_library(markettick_feed
+    src/feed/itch_framing.cpp
+    src/feed/itch_file_tools.cpp
+    src/feed/mapped_file.cpp
+    src/feed/feed_simulator.cpp)
+target_link_libraries(markettick_feed PUBLIC markettick_types)
+
+# ---------------------------------------------------------------------------
+# Executables
+add_executable(itch-tool apps/itch_tool.cpp)
+target_link_libraries(itch-tool PRIVATE markettick_feed)
+
 # ---------------------------------------------------------------------------
 if(MARKETTICK_BUILD_TESTS)
     enable_testing()
