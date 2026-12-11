@@ -156,8 +156,15 @@ TEST(Pipeline, DropPolicyDropsWhenFullAndAccountsForEveryEvent) {
     EXPECT_GT(r.producer.dropped, 0u);
     EXPECT_EQ(r.producer.published + r.producer.dropped, 2000u);
     EXPECT_EQ(r.consumer.consumed, r.producer.published);
-    // Dropped events leave gaps in seq, which is how the monitor detects loss.
-    EXPECT_GT(monitor.seen.back().ev.seq + 1, monitor.seen.size());
+
+    // Every event gets a seq, dropped or not, so drops show up as gaps between consumed events.
+    // Drops after the last consumed event leave no gap; that is why the producer counts drops too.
+    ASSERT_FALSE(monitor.seen.empty());
+    for (std::size_t i = 1; i < monitor.seen.size(); ++i) {
+        ASSERT_LT(monitor.seen[i - 1].ev.seq, monitor.seen[i].ev.seq);
+    }
+    const std::uint64_t gaps = monitor.seen.back().ev.seq + 1 - monitor.seen.size();
+    EXPECT_LE(gaps, r.producer.dropped);
 }
 
 TEST(Pipeline, EmptyFeedTerminates) {
