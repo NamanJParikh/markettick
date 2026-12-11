@@ -12,6 +12,18 @@ else()
     set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
     set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
     FetchContent_MakeAvailable(googletest)
+
+    # Newer Clang (Apple clang 21+) warns about char8_t -> char32_t inside GoogleTest's own
+    # gtest-printers.h. It's third-party code and harmless, so silence it for GoogleTest only.
+    include(CheckCXXCompilerFlag)
+    check_cxx_compiler_flag(-Wcharacter-conversion MARKETTICK_HAS_WCHARACTER_CONVERSION)
+    if(MARKETTICK_HAS_WCHARACTER_CONVERSION)
+        foreach(t gtest gtest_main gmock gmock_main)
+            if(TARGET ${t})
+                target_compile_options(${t} PRIVATE -Wno-character-conversion)
+            endif()
+        endforeach()
+    endif()
 endif()
 
 include(GoogleTest)
