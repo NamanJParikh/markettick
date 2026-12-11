@@ -1,0 +1,18 @@
+# Build output
+/build/
+/out/
+compile_commands.json
+.cache/
+
+# Market data (multi-GB, never committed)
+/data/*
+!/data/README.md
+
+# Results
+/results/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+__pycache__/
