@@ -20,6 +20,14 @@ cmake --build --preset debug  # build
 ctest --preset debug          # run tests
 ```
 
+The tools (`itch-tool`, `markettick`) are built by every preset. The examples below use the
+optimized `release` build, since replay speed and latency numbers from a `debug` build are not
+meaningful. Build it once alongside your debug build:
+
+```sh
+cmake --preset release && cmake --build --preset release
+```
+
 | Preset | Use |
 |---|---|
 | `debug` | Day-to-day development |
@@ -81,7 +89,8 @@ feed: `next()` busy-waits until each message's original timestamp comes due (sca
 stamps T0, and returns the raw message. It also supports an unpaced mode, a time window, a message
 limit, and a cap on long gaps. See plan.md section 3.0.
 
-`itch-tool` uses the same code from the command line:
+`itch-tool` uses the same code from the command line (build the `release` preset first, see
+[Building](#building)):
 
 ```sh
 B=build/release/itch-tool
@@ -99,7 +108,8 @@ machine can replay. Expect it to be noisy on macOS and in Docker.
 
 `markettick` runs the whole pipeline on an ITCH file and prints latency percentiles per stage,
 throughput, and queue statistics. It needs the core components implemented (it exits with a clear
-message while the queue is still a stub).
+message while the queue is still a stub). Use the `release` build here, or `bench` on the benchmark
+machine; `debug` numbers are not meaningful.
 
 ```sh
 M=build/release/markettick
