@@ -20,6 +20,9 @@ cmake --build --preset debug  # build
 ctest --preset debug          # run tests
 ```
 
+Offline, or where GitHub downloads are blocked, install GoogleTest (`brew install googletest`, or
+`apt install libgtest-dev libgmock-dev`) and add `-DMARKETTICK_USE_SYSTEM_GTEST=ON` to the configure step.
+
 The tools (`itch-tool`, `markettick`) are built by every preset. The examples below use the
 optimized `release` build, since replay speed and latency numbers from a `debug` build are not
 meaningful. Build it once alongside your debug build:
@@ -59,7 +62,12 @@ implement each piece, or run them early with:
 
 ```sh
 ./build/debug/tests/test_queues --gtest_also_run_disabled_tests
+./build/debug/tests/test_queues --gtest_also_run_disabled_tests --gtest_filter='-*TwoThreads*'
 ```
+
+While `try_push`/`try_pop` are still stubs, the two-thread queue test never finishes (the consumer
+waits forever for values that are never pushed), so use the second form, which skips it, until
+both operations work.
 
 ## Data
 
@@ -97,9 +105,13 @@ B=build/release/itch-tool
 $B info   data/07302019.NASDAQ_ITCH50                    # counts by type, time range, tail check
 $B slice  data/07302019.NASDAQ_ITCH50 data/open5m.itch \
           --start 09:30 --end 09:35                       # keeps S/R messages from earlier too
-$B replay data/open5m.itch --speed 1                       # simulator only: rate and pacing lag
+$B replay data/open5m.itch --speed 1 --max-gap 1000       # simulator only: rate and pacing lag
 $B replay data/open5m.itch --speed max                     # unpaced
 ```
+
+Always pass `--max-gap` (milliseconds) when replaying a slice at a real speed. A slice keeps the
+day's S/R messages from before 04:00, and without a cap the replay waits, in real time, through
+the hours between them and the window (about 6.5 hours for a 09:30 slice) before the first order.
 
 Pacing lag (how late each message is released compared with its schedule) shows how precisely this
 machine can replay. Expect it to be noisy on macOS and in Docker.
@@ -114,28 +126,37 @@ machine; `debug` numbers are not meaningful.
 ```sh
 M=build/release/markettick
 $M data/open5m.itch --speed max --label spsc-max          # throughput: unpaced
-$M data/open5m.itch --speed 1 --label spsc-1x \
+$M data/open5m.itch --speed 1 --max-gap 1000 --label spsc-1x \
    --csv results/summary.csv --samples results/spsc-1x.csv  # latency: paced, save results
+$M data/open5m.itch --speed 1 --max-gap 1000 --queue mutex --label mutex-1x \
+   --csv results/summary.csv --samples results/mutex-1x.csv  # same, with the mutex queue
 $M data/open5m.itch --queue mutex --capacity 1024 --on-full drop --producer-cpu 2 --consumer-cpu 3
 ```
 
 Run `markettick --help` for every option. `--csv` appends one row per run (every setting plus every
 statistic), so a single file collects all variants of an experiment. `--samples` writes raw
-per-event latencies for the distribution plots.
+per-event latencies for the distribution plots. `results/` is created if it doesn't exist.
+`--producer-cpu` and `--consumer-cpu` pin threads on Linux only.
 
 ## Plots, experiments, and profiling
 
+The plots need pandas and matplotlib. On macOS, Homebrew's Python refuses a global `pip install`,
+so use a virtual environment (`.venv/` is git-ignored):
+
 ```sh
-pip install pandas matplotlib
+python3 -m venv .venv && source .venv/bin/activate && pip install pandas matplotlib
 scripts/plot_latency.py compare results/summary.csv -o compare.png      # p50/p99/p99.9 per run
 scripts/plot_latency.py pctl results/spsc-1x.csv results/mutex-1x.csv -o pctl.png   # tail latency
 scripts/plot_latency.py hist results/spsc-1x.csv -o hist.png            # log-scale histogram
 
-scripts/experiments/exp1_queue_compare.sh data/open5m.itch              # experiment 1, end to end
+scripts/experiments/exp1_queue_compare.sh data/open5m.itch --max-gap 1000   # experiment 1, end to end
+MARKETTICK_BIN=build/release/markettick \
+  scripts/experiments/exp1_queue_compare.sh data/open5m.itch --max-gap 1000   # same, without a bench build
 scripts/perf_stat.sh spsc -- data/open5m.itch --speed max               # perf counters (Linux)
 ```
 
-`exp1_queue_compare.sh` is a template for the other experiments in plan.md section 6: same input,
+`exp1_queue_compare.sh` runs `build/bench/markettick` unless `MARKETTICK_BIN` says otherwise, and
+passes extra arguments on to every run. It is a template for the other experiments in plan.md section 6: same input,
 one variable changed, each run labelled. Benchmark with the `bench` preset on bare-metal Linux;
 results go to `results/` (git-ignored).
 

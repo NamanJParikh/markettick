@@ -3,6 +3,7 @@
 /out/
 compile_commands.json
 .cache/
+.venv/
 
 # Market data (multi-GB, never committed)
 /data/*
