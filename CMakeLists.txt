@@ -31,7 +31,8 @@ endif()
 find_package(Threads REQUIRED)
 
 # ---------------------------------------------------------------------------
-# Libraries. Core components (hand-implemented) live in src/{queue,parser,monitor,stats}.
+# Libraries. Core components (hand-implemented) live in src/{parser,monitor,stats}; the queues are
+# header-only templates in include/markettick/ (spsc_ring_buffer.hpp, mutex_queue.hpp).
 
 # Shared types: Event, RawMessage, clock helpers.
 add_library(markettick_types INTERFACE)

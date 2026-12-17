@@ -345,13 +345,14 @@ Production trading systems run almost exclusively on Linux, so the benchmark pha
 ```
 markettick/
 ├── CMakeLists.txt, CMakePresets.json
-├── include/markettick/      # public headers: event, queue concept, parser, ring buffer, monitor, stats
+├── include/markettick/      # public headers: event, queue concept, parser, monitor, stats;
+│                            #   queues (SPSC ring buffer, mutex queue) are header-only templates (core)
 ├── src/
 │   ├── feed/                # feed simulator and slice tool
 │   ├── parser/              # ITCH parser               (core)
-│   ├── queue/               # SPSC ring buffer, mutex queue (core)
 │   ├── monitor/             # latency monitor, recorder  (core)
 │   ├── stats/               # statistics calculations    (core)
+│   ├── platform/            # CPU pinning (Linux only) and platform name for reports
 │   └── report/              # console table and CSV output
 ├── apps/                    # markettick (pipeline runner), itch-tool (info, slice, replay)
 ├── tests/                   # GoogleTest suites per component
