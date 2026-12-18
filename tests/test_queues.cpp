@@ -21,7 +21,7 @@ using QueueTypes =
     ::testing::Types<mt::SpscRingBuffer<std::uint64_t>, mt::MutexQueue<std::uint64_t>>;
 TYPED_TEST_SUITE(QueueTest, QueueTypes);
 
-TYPED_TEST(QueueTest, DISABLED_PushThenPopReturnsSameValue) {
+TYPED_TEST(QueueTest, PushThenPopReturnsSameValue) {
     TypeParam q(8);
     EXPECT_TRUE(q.try_push(42));
     std::uint64_t out = 0;
@@ -29,13 +29,13 @@ TYPED_TEST(QueueTest, DISABLED_PushThenPopReturnsSameValue) {
     EXPECT_EQ(out, 42u);
 }
 
-TYPED_TEST(QueueTest, DISABLED_PopFromEmptyFails) {
+TYPED_TEST(QueueTest, PopFromEmptyFails) {
     TypeParam q(8);
     std::uint64_t out = 0;
     EXPECT_FALSE(q.try_pop(out));
 }
 
-TYPED_TEST(QueueTest, DISABLED_PushToFullFails) {
+TYPED_TEST(QueueTest, PushToFullFails) {
     TypeParam q(8);
     for (std::uint64_t i = 0; i < q.capacity(); ++i) {
         ASSERT_TRUE(q.try_push(i)) << "push " << i;
@@ -44,7 +44,7 @@ TYPED_TEST(QueueTest, DISABLED_PushToFullFails) {
     EXPECT_EQ(q.size_approx(), q.capacity());
 }
 
-TYPED_TEST(QueueTest, DISABLED_PreservesFifoOrderAcrossWraparound) {
+TYPED_TEST(QueueTest, PreservesFifoOrderAcrossWraparound) {
     TypeParam q(8);
     std::uint64_t next_in = 0;
     std::uint64_t next_out = 0;
@@ -59,7 +59,7 @@ TYPED_TEST(QueueTest, DISABLED_PreservesFifoOrderAcrossWraparound) {
 }
 
 // Run this under the tsan preset: it is the main check on your memory ordering.
-TYPED_TEST(QueueTest, DISABLED_TwoThreadsTransferEveryValueInOrder) {
+TYPED_TEST(QueueTest, TwoThreadsTransferEveryValueInOrder) {
     constexpr std::uint64_t kCount = 1'000'000;
     TypeParam q(1024);
 
