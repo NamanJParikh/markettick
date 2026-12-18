@@ -1,11 +1,44 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <type_traits>
+#include <variant>
 
 #include "markettick/clock.hpp"
 
 namespace markettick {
+
+// ITCH Price(4) type indicates a price with 4 implied decimal places.
+// e.g. Price4{123456} == $12.3456
+enum class Price4 : std::uint32_t {};
+
+struct SystemEvent {
+    char event_code = 0;  ///< 'O', 'S', 'Q', 'M', 'E', or 'C'
+};
+
+struct AddOrder {
+    std::uint64_t order_ref_number = 0;
+    char buy_sell = 0;  ///< 'B' for buy, 'S' for sell
+    std::uint32_t shares = 0;
+    std::array<char, 8> stock{};  ///< Stock symbol is raw ASCII and not null-terminated
+    Price4 price{};
+};
+
+struct OrderExecuted {
+    std::uint64_t order_ref_number = 0;
+    std::uint32_t executed_shares = 0;
+    std::uint64_t match_number = 0;
+};
+
+struct OrderCancel {
+    std::uint64_t order_ref_number = 0;
+    std::uint32_t cancelled_shares = 0;
+};
+
+struct OrderDelete {
+    std::uint64_t order_ref_number = 0;
+};
 
 /// A decoded market data event: what the parser produces and what travels through the queue.
 ///
@@ -14,8 +47,8 @@ namespace markettick {
 ///   - no pointers into the input buffer and no heap-owning members.
 struct Event {
     // --- Pipeline metadata ----------------------------------------------------------------
-    std::uint64_t seq =
-        0;  ///< Assigned by the producer, strictly increasing; used to detect drops.
+    // Assigned by the producer, strictly increasing; used to detect drops.
+    std::uint64_t seq = 0;
 
     // --- Common ITCH header fields ------------------------------------------------------------
     char msg_type = 0;  ///< ITCH message type, e.g. 'A', 'D', 'E', 'X', 'S'.
@@ -24,10 +57,7 @@ struct Event {
     std::uint64_t exchange_ts_ns = 0;  ///< Nanoseconds since midnight (6-byte field in ITCH).
 
     // --- Decoded payload ----------------------------------------------------------------------
-    // TODO(naman): add the decoded fields for the supported message types (plan.md section 3.1).
-    // Things to decide: one flat struct vs a union of per-type structs vs std::variant, how to
-    // represent prices (ITCH Price(4) is a fixed-point integer with 4 implied decimals), and how
-    // the Event's size and alignment affect queue throughput (one cache line? two?).
+    std::variant<SystemEvent, AddOrder, OrderExecuted, OrderCancel, OrderDelete> msg_info{};
 
     // --- Latency instrumentation (plan.md section 4) ------------------------------------------
     Nanos t0 = 0;  ///< Simulator released the raw message.
@@ -38,5 +68,6 @@ struct Event {
 };
 
 static_assert(std::is_trivially_copyable_v<Event>, "Event must be trivially copyable");
+static_assert(sizeof(Event) == 96, "Event size changed, re-check cache line alignment");
 
 }  // namespace markettick
