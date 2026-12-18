@@ -4,27 +4,25 @@
 
 namespace markettick {
 
-[[nodiscard]] inline Price4 read_price4(const std::span<const std::byte> p) noexcept {
+[[nodiscard]] static Price4 read_price4(const std::span<const std::byte> p) noexcept {
     uint32_t raw = 0;
-    for (size_t i = 0; i < 4; ++i) {
+    for (std::size_t i = 0; i < 4; ++i) {
         raw = (raw << 8) | std::to_integer<uint32_t>(p[i]);
     }
     return Price4{raw};
 }
 
-void parse_system_event(const RawMessage& msg, SystemEvent& s) noexcept {
+static void parse_system_event(const RawMessage& msg, SystemEvent& s) noexcept {
     s.event_code = static_cast<char>(std::to_integer<unsigned char>(msg.bytes[11]));
 }
 
-void parse_add_order(const RawMessage& msg, AddOrder& a) noexcept {
-    a.order_ref_number = 0;
+static void parse_add_order(const RawMessage& msg, AddOrder& a) noexcept {
     for (std::size_t i = 11; i < 19; ++i) {
         a.order_ref_number = (a.order_ref_number << 8) | std::to_integer<uint64_t>(msg.bytes[i]);
     }
 
     a.buy_sell = static_cast<char>(std::to_integer<unsigned char>(msg.bytes[19]));
 
-    a.shares = 0;
     for (std::size_t i = 20; i < 24; ++i) {
         a.shares = (a.shares << 8) | std::to_integer<uint32_t>(msg.bytes[i]);
     }
@@ -34,37 +32,31 @@ void parse_add_order(const RawMessage& msg, AddOrder& a) noexcept {
     a.price = read_price4(msg.bytes.subspan<32, 4>());
 }
 
-void parse_order_executed(const RawMessage& msg, OrderExecuted& e) noexcept {
-    e.order_ref_number = 0;
+static void parse_order_executed(const RawMessage& msg, OrderExecuted& e) noexcept {
     for (std::size_t i = 11; i < 19; ++i) {
         e.order_ref_number = (e.order_ref_number << 8) | std::to_integer<uint64_t>(msg.bytes[i]);
     }
 
-    e.executed_shares = 0;
     for (std::size_t i = 19; i < 23; ++i) {
         e.executed_shares = (e.executed_shares << 8) | std::to_integer<uint32_t>(msg.bytes[i]);
     }
 
-    e.match_number = 0;
     for (std::size_t i = 23; i < 31; ++i) {
         e.match_number = (e.match_number << 8) | std::to_integer<uint64_t>(msg.bytes[i]);
     }
 }
 
-void parse_order_cancel(const RawMessage& msg, OrderCancel& x) noexcept {
-    x.order_ref_number = 0;
+static void parse_order_cancel(const RawMessage& msg, OrderCancel& x) noexcept {
     for (std::size_t i = 11; i < 19; ++i) {
         x.order_ref_number = (x.order_ref_number << 8) | std::to_integer<uint64_t>(msg.bytes[i]);
     }
 
-    x.cancelled_shares = 0;
     for (std::size_t i = 19; i < 23; ++i) {
         x.cancelled_shares = (x.cancelled_shares << 8) | std::to_integer<uint32_t>(msg.bytes[i]);
     }
 }
 
-void parse_order_delete(const RawMessage& msg, OrderDelete& d) noexcept {
-    d.order_ref_number = 0;
+static void parse_order_delete(const RawMessage& msg, OrderDelete& d) noexcept {
     for (std::size_t i = 11; i < 19; ++i) {
         d.order_ref_number = (d.order_ref_number << 8) | std::to_integer<uint64_t>(msg.bytes[i]);
     }
@@ -78,7 +70,7 @@ ParseResult ItchParser::parse(const RawMessage& msg, Event& out) noexcept {
         return ParseResult::malformed;
     }
 
-    char msg_type = static_cast<char>(std::to_integer<unsigned char>(msg.bytes[0]));
+    const char msg_type = static_cast<char>(std::to_integer<unsigned char>(msg.bytes[0]));
 
     out.stock_locate = std::to_integer<uint16_t>(msg.bytes[1]);
     out.stock_locate = (out.stock_locate << 8) | std::to_integer<uint16_t>(msg.bytes[2]);
@@ -130,7 +122,6 @@ ParseResult ItchParser::parse(const RawMessage& msg, Event& out) noexcept {
         default:
             ++counters_.unsupported;
             return ParseResult::unsupported;
-            break;
     }
 
     ++counters_.ok;
