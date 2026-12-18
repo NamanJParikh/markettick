@@ -59,7 +59,7 @@ struct FakeParser {
         const char type = static_cast<char>(m.bytes[0]);
         if (type == 'M') return mt::ParseResult::malformed;
         if (type != 'A') return mt::ParseResult::unsupported;
-        e.msg_type = type;
+        e.msg_info = mt::AddOrder{};  /// fake parser only parses 'A'
         e.exchange_ts_ns = m.exchange_ts_ns;
         return mt::ParseResult::ok;
     }

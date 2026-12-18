@@ -217,7 +217,7 @@ TEST_F(RealData, DISABLED_ParserHandlesEveryMessageInTheWindow) {
             << "message " << n << " type '" << static_cast<char>(m.bytes[0]) << "' length "
             << m.bytes.size() << " at " << itch::format_time_of_day(m.exchange_ts_ns);
         if (r == mt::ParseResult::ok) {
-            ASSERT_EQ(ev.msg_type, static_cast<char>(m.bytes[0]));
+            ASSERT_EQ(mt::itch_type(ev), static_cast<char>(m.bytes[0]));
             ASSERT_EQ(ev.exchange_ts_ns, m.exchange_ts_ns);
         }
         ++n;

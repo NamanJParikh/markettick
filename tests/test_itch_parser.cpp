@@ -48,7 +48,7 @@ TEST(ItchParser, DISABLED_ParsesSystemEventHeader) {
     mt::ItchParser parser;
     mt::Event ev;
     ASSERT_EQ(parser.parse(b.raw(), ev), mt::ParseResult::ok);
-    EXPECT_EQ(ev.msg_type, 'S');
+    EXPECT_EQ(mt::itch_type(ev), 'S');
     EXPECT_EQ(ev.tracking_number, 7);
     EXPECT_EQ(ev.exchange_ts_ns, kTs);
 }
@@ -66,7 +66,7 @@ TEST(ItchParser, DISABLED_ParsesAddOrderHeader) {
     mt::ItchParser parser;
     mt::Event ev;
     ASSERT_EQ(parser.parse(b.raw(), ev), mt::ParseResult::ok);
-    EXPECT_EQ(ev.msg_type, 'A');
+    EXPECT_EQ(mt::itch_type(ev), 'A');
     EXPECT_EQ(ev.stock_locate, 13);
     EXPECT_EQ(ev.exchange_ts_ns, kTs);
     // TODO(naman): assert on the decoded payload once Event has those fields.

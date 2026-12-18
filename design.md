@@ -22,7 +22,9 @@ than std::variant, std::variant is significantly easier to work with and more ty
 The efficiency gains seem to be very slight, and maintaining correctness is the first
 priority. I'll use std::variant and perhaps reconsider union for efficiency later on.
 Since the variant is tied to the message type, we don't need a separate msg_type field
-in Event. 
+in Event. Instead, a constexpr in the extended message info and std::visit are used to
+check the message type. This is slower than a direct single character check, so I may
+return to undo it later.
 
 **Cache line effects**
 
