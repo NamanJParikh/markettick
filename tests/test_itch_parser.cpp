@@ -41,7 +41,7 @@ constexpr std::uint64_t kTs = 34'200'000'000'123ULL;  // 09:30:00.000000123
 
 }  // namespace
 
-TEST(ItchParser, DISABLED_ParsesSystemEventHeader) {
+TEST(ItchParser, ParsesSystemEventHeader) {
     MessageBuilder b;
     b.header('S', 0, 7, kTs).ch('Q');  // 'Q' = start of market hours. Total length 12.
 
@@ -53,7 +53,7 @@ TEST(ItchParser, DISABLED_ParsesSystemEventHeader) {
     EXPECT_EQ(ev.exchange_ts_ns, kTs);
 }
 
-TEST(ItchParser, DISABLED_ParsesAddOrderHeader) {
+TEST(ItchParser, ParsesAddOrderHeader) {
     MessageBuilder b;
     b.header('A', 13, 0, kTs)
         .be(123456789, 8)                                 // order reference number
@@ -72,7 +72,7 @@ TEST(ItchParser, DISABLED_ParsesAddOrderHeader) {
     // TODO(naman): assert on the decoded payload once Event has those fields.
 }
 
-TEST(ItchParser, DISABLED_RejectsTruncatedMessage) {
+TEST(ItchParser, RejectsTruncatedMessage) {
     MessageBuilder b;
     b.header('A', 13, 0, kTs).be(123456789, 8);  // Add Order cut short
 
@@ -82,7 +82,7 @@ TEST(ItchParser, DISABLED_RejectsTruncatedMessage) {
     EXPECT_EQ(parser.counters().malformed, 1u);
 }
 
-TEST(ItchParser, DISABLED_SkipsUnsupportedType) {
+TEST(ItchParser, SkipsUnsupportedType) {
     MessageBuilder b;
     b.header('Y', 13, 0, kTs);  // Reg SHO restriction: valid, but not in our subset
     for (char c : std::string_view("AAPL    ")) b.ch(c);

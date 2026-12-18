@@ -200,7 +200,7 @@ TEST_F(RealData, PacedReplayRunsAndReportsLag) {
 
 // ----------------------------------------------------------------- core components on real data
 
-TEST_F(RealData, DISABLED_ParserHandlesEveryMessageInTheWindow) {
+TEST_F(RealData, ParserHandlesEveryMessageInTheWindow) {
     mt::FeedConfig cfg;
     cfg.unpaced = true;
     cfg.start_ns = g_start;
