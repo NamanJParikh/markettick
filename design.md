@@ -65,3 +65,12 @@ A very short amount of research revealed monotonic indices to be the most straig
 and efficient way to handle a circular buffer. It provides clear invariants, strict rules
 for implementing each method, and removes any need for an extra unused space, extra count
 field, etc.
+
+### spsc_ring_buffer.hpp
+
+**Cache line alignment**
+
+The indices are separated by cache lines by default in this implementation. I also intend
+to add cached indices so each thread can avoid loading the index the other thread writes
+as much as possible, but I will return to it later to see how much it practically improves
+performance.
