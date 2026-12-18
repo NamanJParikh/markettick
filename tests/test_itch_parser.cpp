@@ -69,7 +69,14 @@ TEST(ItchParser, ParsesAddOrderHeader) {
     EXPECT_EQ(mt::itch_type(ev), 'A');
     EXPECT_EQ(ev.stock_locate, 13);
     EXPECT_EQ(ev.exchange_ts_ns, kTs);
-    // TODO(naman): assert on the decoded payload once Event has those fields.
+
+    const auto* add = std::get_if<mt::AddOrder>(&ev.msg_info);
+    ASSERT_NE(add, nullptr);
+    EXPECT_EQ(add->order_ref_number, 123456789u);
+    EXPECT_EQ(add->buy_sell, 'B');
+    EXPECT_EQ(add->shares, 100u);
+    EXPECT_EQ(std::string_view(add->stock.data(), add->stock.size()), "AAPL    ");
+    EXPECT_EQ(static_cast<std::uint32_t>(add->price), 1'234'500u);
 }
 
 TEST(ItchParser, RejectsTruncatedMessage) {
