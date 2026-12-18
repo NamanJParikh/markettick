@@ -31,3 +31,26 @@ return to undo it later.
 I need to do more research into this and plan to return later. Currently, the Event struct
 is 96 bytes, which doesn't fall neatly along cache lines. Compressing it to 64 bytes or
 padding to 128 bytes are ideas I plan to test later as well.
+
+### itch_parser.cpp
+
+**Code factoring**
+
+Templates are used to make extending the parser later easier. They are set up so that
+the parse_* helpers can fill in all of the data using only information from the ITCH 
+specifications. Those are the type (integer, alpha, or Price(4)), offset, and length. 
+Everything else is handled by the read_* helpers. 
+
+The parse_template style is used so that the total length check, which is the only check
+to determine if a message is malformed is executed before any parsing is done. This filters
+out all malformed messages as quickly as possible.
+
+**memcpy**
+
+`std::memcpy` is used liberally and combined with byteswaps for integers if the native 
+architecture is little-endian rather than big-endian like ITCH. The traditional method
+of shifting each byte and combining with OR compiles to multiple loads and ORs. Using
+`std::memcpy` compiles to a single load, and both x86 and ARM can handle the byteswaps
+in a single CPU cycle using bswap and rev respectively. 
+
+I'm using C++20, so `std::byteswap` isn't available, hence the usage of builtin byteswaps.
