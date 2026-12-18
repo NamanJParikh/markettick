@@ -18,8 +18,8 @@ template <typename Q>
 class QueueTest : public ::testing::Test {};
 
 using QueueTypes =
-    // ::testing::Types<mt::SpscRingBuffer<std::uint64_t>, mt::MutexQueue<std::uint64_t>>;
-    ::testing::Types<mt::MutexQueue<std::uint64_t>>;
+    ::testing::Types<mt::SpscRingBuffer<std::uint64_t>, mt::SpscRingBuffer<std::uint64_t, false>,
+                     mt::MutexQueue<std::uint64_t>>;
 TYPED_TEST_SUITE(QueueTest, QueueTypes);
 
 TYPED_TEST(QueueTest, PushThenPopReturnsSameValue) {
