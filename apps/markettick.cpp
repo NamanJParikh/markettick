@@ -3,18 +3,18 @@
 //
 //   markettick FILE [options]
 //
-//   --queue spsc|mutex        queue implementation               (default spsc)
-//   --capacity N              queue capacity, power of two        (default 4096)
-//   --speed X|max             replay speed, or unpaced            (default 1)
-//   --start T, --end T        replay window, HH:MM[:SS[.frac]]    (default whole file)
-//   --count N                 stop after N messages
-//   --max-gap MS              cap quiet periods at MS milliseconds
-//   --on-full spin|drop       producer behaviour on a full queue  (default spin)
-//   --producer-cpu N          pin the producer thread (Linux)
-//   --consumer-cpu N          pin the consumer thread (Linux)
-//   --label NAME              name for this run in reports
-//   --csv PATH                append a summary row to PATH
-//   --samples PATH            write raw per-event latencies to PATH
+//   --queue spsc|spsc-shared|mutex     queue implementation               (default spsc)
+//   --capacity N                       queue capacity, power of two        (default 4096)
+//   --speed X|max                      replay speed, or unpaced            (default 1)
+//   --start T, --end T                 replay window, HH:MM[:SS[.frac]]    (default whole file)
+//   --count N                          stop after N messages
+//   --max-gap MS                       cap quiet periods at MS milliseconds
+//   --on-full spin|drop                producer behaviour on a full queue  (default spin)
+//   --producer-cpu N                   pin the producer thread (Linux)
+//   --consumer-cpu N                   pin the consumer thread (Linux)
+//   --label NAME                       name for this run in reports
+//   --csv PATH                         append a summary row to PATH
+//   --samples PATH                     write raw per-event latencies to PATH
 
 #include <cstdlib>
 #include <iostream>
@@ -40,7 +40,8 @@ namespace {
 
 [[noreturn]] void usage(int code) {
     std::cerr
-        << "usage: markettick FILE [--queue spsc|mutex] [--capacity N] [--speed X|max]\n"
+        << "usage: markettick FILE [--queue spsc|spsc-shared|mutex] [--capacity N] [--speed "
+           "X|max]\n"
            "                       [--start T] [--end T] [--count N] [--max-gap MS]\n"
            "                       [--on-full spin|drop] [--producer-cpu N] [--consumer-cpu N]\n"
            "                       [--label NAME] [--csv PATH] [--samples PATH]\n";
@@ -187,6 +188,9 @@ int main(int argc, char** argv) {
             r = run<mt::SpscRingBuffer<mt::Event>>(o, file, feed_cfg, extent, std::move(info));
         } else if (info.queue == "mutex") {
             r = run<mt::MutexQueue<mt::Event>>(o, file, feed_cfg, extent, std::move(info));
+        } else if (info.queue == "spsc-shared") {
+            r = run<mt::SpscRingBuffer<mt::Event, false>>(o, file, feed_cfg, extent,
+                                                          std::move(info));
         } else {
             usage(2);
         }
