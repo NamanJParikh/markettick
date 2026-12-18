@@ -54,3 +54,14 @@ of shifting each byte and combining with OR compiles to multiple loads and ORs. 
 in a single CPU cycle using bswap and rev respectively. 
 
 I'm using C++20, so `std::byteswap` isn't available, hence the usage of builtin byteswaps.
+
+## Queue
+
+### mutex_queue.hpp
+
+**Monotonic indices**
+
+A very short amount of research revealed monotonic indices to be the most straightforward
+and efficient way to handle a circular buffer. It provides clear invariants, strict rules
+for implementing each method, and removes any need for an extra unused space, extra count
+field, etc.
