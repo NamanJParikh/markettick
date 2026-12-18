@@ -15,39 +15,52 @@ enum class Price4 : std::uint32_t {};
 
 struct NoMessage {
     static constexpr char itch_type_id = '\0';
+    static constexpr std::size_t length = 0;
 };
 
 struct SystemEvent {
     static constexpr char itch_type_id = 'S';
+    static constexpr std::size_t length = 12;
     char event_code = 0;  ///< 'O', 'S', 'Q', 'M', 'E', or 'C'
 };
+static_assert(SystemEvent::length == 11 + 1, "System Event Message length is inconsistent");
 
 struct AddOrder {
     static constexpr char itch_type_id = 'A';
+    static constexpr std::size_t length = 36;
     std::uint64_t order_ref_number = 0;
     char buy_sell = 0;  ///< 'B' for buy, 'S' for sell
     std::uint32_t shares = 0;
     std::array<char, 8> stock{};  ///< Stock symbol is raw ASCII and not null-terminated
     Price4 price{};
 };
+static_assert(AddOrder::length == 11 + 8 + 1 + 4 + 8 + 4,
+              "Add Order Message length is inconsistent");
 
 struct OrderExecuted {
     static constexpr char itch_type_id = 'E';
+    static constexpr std::size_t length = 31;
     std::uint64_t order_ref_number = 0;
     std::uint32_t executed_shares = 0;
     std::uint64_t match_number = 0;
 };
+static_assert(OrderExecuted::length == 11 + 8 + 4 + 8,
+              "Order Executed Message length is inconsistent");
 
 struct OrderCancel {
     static constexpr char itch_type_id = 'X';
+    static constexpr std::size_t length = 23;
     std::uint64_t order_ref_number = 0;
     std::uint32_t cancelled_shares = 0;
 };
+static_assert(OrderCancel::length == 11 + 8 + 4, "Order Cancel Message length is inconsistent");
 
 struct OrderDelete {
     static constexpr char itch_type_id = 'D';
+    static constexpr std::size_t length = 19;
     std::uint64_t order_ref_number = 0;
 };
+static_assert(OrderDelete::length == 11 + 8, "Order Delete Message length is inconsistent");
 
 /// A decoded market data event: what the parser produces and what travels through the queue.
 ///

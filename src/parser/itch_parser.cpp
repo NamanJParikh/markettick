@@ -12,91 +12,67 @@ namespace markettick {
     return Price4{raw};
 }
 
-SystemEvent parse_system_event(const RawMessage& msg) noexcept {
-    SystemEvent msg_info = SystemEvent{};
-    msg_info.event_code = static_cast<char>(std::to_integer<unsigned char>(msg.bytes[11]));
-
-    return msg_info;
+void parse_system_event(const RawMessage& msg, SystemEvent& s) noexcept {
+    s.event_code = static_cast<char>(std::to_integer<unsigned char>(msg.bytes[11]));
 }
 
-AddOrder parse_add_order(const RawMessage& msg) noexcept {
-    AddOrder msg_info = AddOrder{};
-    msg_info.order_ref_number = 0;
+void parse_add_order(const RawMessage& msg, AddOrder& a) noexcept {
+    a.order_ref_number = 0;
     for (std::size_t i = 11; i < 19; ++i) {
-        msg_info.order_ref_number =
-            (msg_info.order_ref_number << 8) | std::to_integer<uint64_t>(msg.bytes[i]);
+        a.order_ref_number = (a.order_ref_number << 8) | std::to_integer<uint64_t>(msg.bytes[i]);
     }
 
-    msg_info.buy_sell = static_cast<char>(std::to_integer<unsigned char>(msg.bytes[19]));
+    a.buy_sell = static_cast<char>(std::to_integer<unsigned char>(msg.bytes[19]));
 
-    msg_info.shares = 0;
+    a.shares = 0;
     for (std::size_t i = 20; i < 24; ++i) {
-        msg_info.shares = (msg_info.shares << 8) | std::to_integer<uint32_t>(msg.bytes[i]);
+        a.shares = (a.shares << 8) | std::to_integer<uint32_t>(msg.bytes[i]);
     }
 
-    std::memcpy(msg_info.stock.data(), msg.bytes.subspan<24, 8>().data(), 8);
+    std::memcpy(a.stock.data(), msg.bytes.subspan<24, 8>().data(), 8);
 
-    msg_info.price = read_price4(msg.bytes.subspan<32, 4>());
-
-    return msg_info;
+    a.price = read_price4(msg.bytes.subspan<32, 4>());
 }
 
-OrderExecuted parse_order_executed(const RawMessage& msg) noexcept {
-    OrderExecuted msg_info = OrderExecuted{};
-    msg_info.order_ref_number = 0;
+void parse_order_executed(const RawMessage& msg, OrderExecuted& e) noexcept {
+    e.order_ref_number = 0;
     for (std::size_t i = 11; i < 19; ++i) {
-        msg_info.order_ref_number =
-            (msg_info.order_ref_number << 8) | std::to_integer<uint64_t>(msg.bytes[i]);
+        e.order_ref_number = (e.order_ref_number << 8) | std::to_integer<uint64_t>(msg.bytes[i]);
     }
 
-    msg_info.executed_shares = 0;
+    e.executed_shares = 0;
     for (std::size_t i = 19; i < 23; ++i) {
-        msg_info.executed_shares =
-            (msg_info.executed_shares << 8) | std::to_integer<uint32_t>(msg.bytes[i]);
+        e.executed_shares = (e.executed_shares << 8) | std::to_integer<uint32_t>(msg.bytes[i]);
     }
 
-    msg_info.match_number = 0;
+    e.match_number = 0;
     for (std::size_t i = 23; i < 31; ++i) {
-        msg_info.match_number =
-            (msg_info.match_number << 8) | std::to_integer<uint64_t>(msg.bytes[i]);
+        e.match_number = (e.match_number << 8) | std::to_integer<uint64_t>(msg.bytes[i]);
     }
-
-    return msg_info;
 }
 
-OrderCancel parse_order_cancel(const RawMessage& msg) noexcept {
-    OrderCancel msg_info = OrderCancel{};
-    msg_info.order_ref_number = 0;
+void parse_order_cancel(const RawMessage& msg, OrderCancel& x) noexcept {
+    x.order_ref_number = 0;
     for (std::size_t i = 11; i < 19; ++i) {
-        msg_info.order_ref_number =
-            (msg_info.order_ref_number << 8) | std::to_integer<uint64_t>(msg.bytes[i]);
+        x.order_ref_number = (x.order_ref_number << 8) | std::to_integer<uint64_t>(msg.bytes[i]);
     }
 
-    msg_info.cancelled_shares = 0;
+    x.cancelled_shares = 0;
     for (std::size_t i = 19; i < 23; ++i) {
-        msg_info.cancelled_shares =
-            (msg_info.cancelled_shares << 8) | std::to_integer<uint32_t>(msg.bytes[i]);
+        x.cancelled_shares = (x.cancelled_shares << 8) | std::to_integer<uint32_t>(msg.bytes[i]);
     }
-
-    return msg_info;
 }
 
-OrderDelete parse_order_delete(const RawMessage& msg) noexcept {
-    OrderDelete msg_info = OrderDelete{};
-    msg_info.order_ref_number = 0;
+void parse_order_delete(const RawMessage& msg, OrderDelete& d) noexcept {
+    d.order_ref_number = 0;
     for (std::size_t i = 11; i < 19; ++i) {
-        msg_info.order_ref_number =
-            (msg_info.order_ref_number << 8) | std::to_integer<uint64_t>(msg.bytes[i]);
+        d.order_ref_number = (d.order_ref_number << 8) | std::to_integer<uint64_t>(msg.bytes[i]);
     }
-
-    return msg_info;
 }
 
-// TODO(naman): implement ITCH 5.0 decoding for the supported message types.
 // Reference: NQTVITCHspecification.pdf. All integer fields are big-endian.
 // Every message starts with: type (1) | stock locate (2) | tracking number (2) | timestamp (6).
-ParseResult ItchParser::parse([[maybe_unused]] const RawMessage& msg,
-                              [[maybe_unused]] Event& out) noexcept {
+ParseResult ItchParser::parse(const RawMessage& msg, Event& out) noexcept {
     if (msg.bytes.size() < 11) {
         ++counters_.malformed;
         return ParseResult::malformed;
@@ -116,49 +92,46 @@ ParseResult ItchParser::parse([[maybe_unused]] const RawMessage& msg,
     }
 
     switch (msg_type) {
-        case 'S':
-            if (msg.bytes.size() != 12) {
+        case SystemEvent::itch_type_id:
+            if (msg.bytes.size() != SystemEvent::length) {
                 ++counters_.malformed;
                 return ParseResult::malformed;
             }
-            out.msg_info = parse_system_event(msg);
+            parse_system_event(msg, out.msg_info.emplace<SystemEvent>());
             break;
-        case 'A':
-            if (msg.bytes.size() != 36) {
+        case AddOrder::itch_type_id:
+            if (msg.bytes.size() != AddOrder::length) {
                 ++counters_.malformed;
                 return ParseResult::malformed;
             }
-            out.msg_info = parse_add_order(msg);
+            parse_add_order(msg, out.msg_info.emplace<AddOrder>());
             break;
-        case 'E':
-            if (msg.bytes.size() != 31) {
+        case OrderExecuted::itch_type_id:
+            if (msg.bytes.size() != OrderExecuted::length) {
                 ++counters_.malformed;
                 return ParseResult::malformed;
             }
-            out.msg_info = parse_order_executed(msg);
+            parse_order_executed(msg, out.msg_info.emplace<OrderExecuted>());
             break;
-        case 'X':
-            if (msg.bytes.size() != 23) {
+        case OrderCancel::itch_type_id:
+            if (msg.bytes.size() != OrderCancel::length) {
                 ++counters_.malformed;
                 return ParseResult::malformed;
             }
-            out.msg_info = parse_order_cancel(msg);
+            parse_order_cancel(msg, out.msg_info.emplace<OrderCancel>());
             break;
-        case 'D':
-            if (msg.bytes.size() != 19) {
+        case OrderDelete::itch_type_id:
+            if (msg.bytes.size() != OrderDelete::length) {
                 ++counters_.malformed;
                 return ParseResult::malformed;
             }
-            out.msg_info = parse_order_delete(msg);
+            parse_order_delete(msg, out.msg_info.emplace<OrderDelete>());
             break;
         default:
             ++counters_.unsupported;
             return ParseResult::unsupported;
             break;
     }
-
-    // Persist time data
-    out.t0 = msg.t0;
 
     ++counters_.ok;
     return ParseResult::ok;
