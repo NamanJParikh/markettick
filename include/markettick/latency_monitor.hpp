@@ -6,6 +6,7 @@
 
 #include "markettick/clock.hpp"
 #include "markettick/event.hpp"
+#include "markettick/latency_recorder.hpp"
 #include "markettick/latency_stats.hpp"
 
 namespace markettick {
@@ -35,6 +36,20 @@ struct MonitorReport {
 /// tracks queue occupancy. Throughput and queue-full counts come from the producer side and are
 /// combined by the runner.
 class LatencyMonitor {
+private:
+    LatencyRecorder parse_lr;
+    LatencyRecorder publish_lr;
+    LatencyRecorder queue_lr;
+    LatencyRecorder e2e_lr;
+
+    std::uint64_t events_processed = 0;
+    std::uint64_t expected_seq = 0;
+    std::uint64_t events_missing = 0;
+    std::uint64_t samples_dropped = 0;
+
+    double avg_queue_occupancy = 0.0;
+    std::size_t max_queue_occupancy = 0;
+
 public:
     /// `expected_events` sizes the preallocated sample storage.
     explicit LatencyMonitor(std::size_t expected_events);
