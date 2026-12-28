@@ -29,7 +29,7 @@ public:
         buf_[size_] = sample;
         size_++;
         return true;
-    };
+    }
 
     [[nodiscard]] std::span<Nanos> samples() noexcept;
     [[nodiscard]] std::size_t size() const noexcept;

@@ -1,6 +1,5 @@
-// Starter tests for summarize(). They assume the nearest-rank percentile definition:
+// Tests for summarize(). They use the nearest-rank percentile definition:
 //   pN = the ceil(N/100 * count)-th smallest sample (1-based).
-// If you choose another definition, update the expectations and document why.
 
 #include <gtest/gtest.h>
 

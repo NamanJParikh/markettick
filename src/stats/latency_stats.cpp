@@ -7,9 +7,9 @@
 
 namespace markettick {
 
-auto p_index = [](std::size_t count, double p) {
-    return static_cast<size_t>(std::ceil(count * p)) - 1;
-};
+static inline std::size_t p_index(std::size_t count, double p) {
+    return static_cast<std::size_t>(std::ceil(count * p)) - 1;
+}
 
 LatencySummary summarize(std::span<Nanos> samples) {
     LatencySummary s{};
