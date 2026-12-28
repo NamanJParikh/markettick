@@ -255,10 +255,8 @@ void run_real_pipeline() {
               << report.end_to_end.p50 << " ns, p99 " << report.end_to_end.p99 << " ns\n";
 }
 
-TEST_F(RealData, DISABLED_FullPipelineWithSpscRingBuffer) {
+TEST_F(RealData, FullPipelineWithSpscRingBuffer) {
     run_real_pipeline<mt::SpscRingBuffer<mt::Event>>();
 }
 
-TEST_F(RealData, DISABLED_FullPipelineWithMutexQueue) {
-    run_real_pipeline<mt::MutexQueue<mt::Event>>();
-}
+TEST_F(RealData, FullPipelineWithMutexQueue) { run_real_pipeline<mt::MutexQueue<mt::Event>>(); }
