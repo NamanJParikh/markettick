@@ -11,7 +11,7 @@
 
 namespace mt = markettick;
 
-TEST(LatencyStats, DISABLED_UniformOneToHundred) {
+TEST(LatencyStats, UniformOneToHundred) {
     std::vector<mt::Nanos> samples(100);
     std::iota(samples.begin(), samples.end(), 1);  // 1..100
 
@@ -26,7 +26,7 @@ TEST(LatencyStats, DISABLED_UniformOneToHundred) {
     EXPECT_NEAR(s.stddev, 28.866, 0.001);  // population standard deviation
 }
 
-TEST(LatencyStats, DISABLED_OrderOfInputDoesNotMatter) {
+TEST(LatencyStats, OrderOfInputDoesNotMatter) {
     std::vector<mt::Nanos> samples = {500, 1, 300, 2, 400, 3, 200, 4, 100, 5};
     const mt::LatencySummary s = mt::summarize(samples);
     EXPECT_EQ(s.min, 1);
@@ -34,7 +34,7 @@ TEST(LatencyStats, DISABLED_OrderOfInputDoesNotMatter) {
     EXPECT_EQ(s.p50, 5);
 }
 
-TEST(LatencyStats, DISABLED_EmptyInputGivesZeroCount) {
+TEST(LatencyStats, EmptyInputGivesZeroCount) {
     std::vector<mt::Nanos> samples;
     EXPECT_EQ(mt::summarize(samples).count, 0u);
 }
