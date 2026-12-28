@@ -2,18 +2,15 @@
 
 namespace markettick {
 
-// TODO(naman): implement. Add the data members you need to the header.
+LatencyRecorder::LatencyRecorder(std::size_t capacity)
+    : cap_(capacity), dropped_(0), size_(0), buf_(cap_) {}
 
-LatencyRecorder::LatencyRecorder([[maybe_unused]] std::size_t capacity) {}
+std::span<Nanos> LatencyRecorder::samples() noexcept { return std::span(buf_).subspan(0, size_); }
 
-bool LatencyRecorder::record([[maybe_unused]] Nanos sample) noexcept { return false; }
+std::size_t LatencyRecorder::size() const noexcept { return size_; }
 
-std::span<Nanos> LatencyRecorder::samples() noexcept { return {}; }
+std::size_t LatencyRecorder::capacity() const noexcept { return cap_; }
 
-std::size_t LatencyRecorder::size() const noexcept { return 0; }
-
-std::size_t LatencyRecorder::capacity() const noexcept { return 0; }
-
-std::uint64_t LatencyRecorder::dropped() const noexcept { return 0; }
+std::uint64_t LatencyRecorder::dropped() const noexcept { return dropped_; }
 
 }  // namespace markettick
