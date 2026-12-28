@@ -64,7 +64,7 @@ Responsibilities:
 
 The simulator runs on the producer thread and is pulled by the parser (`next()` returns the next message once it is due), so it adds no extra queue or thread.
 
-A companion **slice tool** cuts a small, valid fixture (a few MB, whole messages only) out of a full-day file for unit tests and CI.
+A companion **slice tool** (`itch-tool slice`) cuts a small, valid file (whole messages only) out of a full-day file, for local runs, real-data checks, and benchmarks.
 
 *Optional extension:* publish the replay over a UDP socket (MoldUDP64-style framing) so the parser reads from the network like a real feed handler.
 
@@ -75,25 +75,24 @@ Responsible for decoding binary market data messages.
 Responsibilities:
 - Receive raw ITCH messages from the feed simulator.
 - Parse supported message types.
-- Validate message lengths and fields.
+- Validate message lengths. Field values are not checked.
 - Decode binary fields into structured C++ representations.
-- Attach timestamps to decoded events.
-- Assign sequence numbers to events.
-- Publish decoded events to the SPSC ring buffer.
 
-The initial implementation will support a limited subset of ITCH message types sufficient to demonstrate binary parsing and event processing:
+The producer loop around the parser (`run_pipeline` in `pipeline.hpp`) takes the T1–T3 timestamps, assigns sequence numbers, and publishes events to the queue. Keeping that out of the parser means T1 and T2 bracket exactly the parse call.
 
-| Priority | Type | Message |
-|---|---|---|
-| Required | `S` | System Event |
-| Required | `A` | Add Order (no MPID) |
-| Required | `E` | Order Executed |
-| Required | `X` | Order Cancel |
-| Required | `D` | Order Delete |
-| Stretch | `R` | Stock Directory (maps stock locate to symbol) |
-| Stretch | `F` | Add Order with MPID |
-| Stretch | `U` | Order Replace |
-| Stretch | `P` | Trade (non-cross) |
+The implementation supports a limited subset of ITCH message types sufficient to demonstrate binary parsing and event processing:
+
+| Priority | Type | Message | Status |
+|---|---|---|---|
+| Required | `S` | System Event | Implemented |
+| Required | `A` | Add Order (no MPID) | Implemented |
+| Required | `E` | Order Executed | Implemented |
+| Required | `X` | Order Cancel | Implemented |
+| Required | `D` | Order Delete | Implemented |
+| Stretch | `R` | Stock Directory (maps stock locate to symbol) | Not implemented |
+| Stretch | `F` | Add Order with MPID | Not implemented |
+| Stretch | `U` | Order Replace | Not implemented |
+| Stretch | `P` | Trade (non-cross) | Not implemented |
 
 Unsupported message types are skipped using their length and counted, not treated as errors.
 
@@ -106,40 +105,40 @@ Implementation requirements:
 - Single producer and single consumer.
 - Atomic producer and consumer indices.
 - Correct acquire/release memory ordering.
-- Cache-line separation of frequently modified atomic indices.
+- Cache-line separation of frequently modified atomic indices, with a way to turn it off for experiment 2.
 - No dynamic memory allocations during normal queue operations.
 - Explicit handling of full and empty conditions.
 - Correct construction, destruction, and object lifetime management.
 
-The ring buffer should be implemented independently of the market data parser.
+The ring buffer is implemented independently of the market data parser.
 
-A mutex-protected queue will also be implemented as a performance baseline.
+A mutex-protected queue with the same interface serves as a performance baseline.
 
 ### 3.3 Latency Monitoring Consumer
 
-Responsible for consuming decoded events and measuring pipeline performance.
+Responsible for measuring pipeline performance on the consumer side. The consumer loop in `run_pipeline` pops each event, takes T4, and passes both to the monitor along with the current queue size.
 
 Responsibilities:
-- Consume events from the ring buffer.
-- Record consumption timestamps.
-- Calculate per-event latency.
-- Maintain latency statistics.
-- Track throughput and queue utilization.
-- Detect dropped events and queue-full conditions.
-- Produce benchmark reports.
+- Calculate each event's latency for the four intervals in section 4, and record them.
+- Track average and maximum queue occupancy.
+- Detect missing events from gaps in the sequence numbers.
+- Count events whose samples did not fit in the preallocated storage.
+- Summarize the samples once the run is over.
 
-The monitoring component should avoid unnecessary allocations and expensive operations in its hot path.
+Throughput comes from the event count and run duration. Queue-full and drop counts come from the producer, which also sees drops at the very end of a run that leave no sequence gap. The reporting code combines all of these.
+
+The monitor does not allocate in its hot path, and leaves statistics and the average occupancy division until the run is over.
 
 ### 3.4 Interface Contracts
 
-The scaffolding defines these boundaries as headers with stubs, so each core component can be built and tested on its own. Exact signatures may change during implementation; the contracts below are the intent.
+These boundaries let each core component be built and tested on its own.
 
 - **Raw message** (simulator → parser): a non-owning byte span over one ITCH message, plus its exchange timestamp and T0.
-- **Event** (parser → ring buffer → monitor): a fixed-size, trivially copyable struct holding the sequence number, message type, stock locate, exchange timestamp, the decoded fields for the supported types, and the T0–T3 timestamps. No pointers into the input buffer, no heap members.
+- **Event** (parser → ring buffer → monitor): a fixed-size, trivially copyable struct holding the sequence number, stock locate, tracking number, exchange timestamp, the decoded fields for the supported types, and the T0–T3 timestamps. The decoded fields are a `std::variant`, so the message type is given by which alternative it holds rather than by a separate field. No pointers into the input buffer, no heap members.
 - **Queue**: `bool try_push(const T&)`, `bool try_pop(T&)`, and an approximate size for occupancy stats. The SPSC ring buffer and the mutex baseline both satisfy this, expressed as a C++20 concept, so the pipeline is templated on the queue type and experiments can swap them with no other changes. Capacity is a power of two, fixed at construction.
 - **Parser**: takes a raw message, fills an `Event`, and returns a result code (ok, unsupported type, malformed).
-- **Latency recorder**: a preallocated sample buffer per measured interval, with a fixed sample capacity set before the run; no allocation while recording.
-- **Statistics**: a pure function from a span of samples to a summary (min, mean, percentiles, max, standard deviation), so it can be unit-tested against known distributions.
+- **Latency recorder**: a preallocated sample buffer per measured interval, with a fixed sample capacity set before the run; no allocation while recording. Samples past the capacity are counted as dropped. The recorded samples are exposed as a read-only span.
+- **Statistics**: a pure function from a read-only span of samples to a summary (min, mean, percentiles, max, standard deviation), so it can be unit-tested against known distributions. It sorts a copy, so the recorded samples stay in arrival order.
 
 ### 3.5 Reporting and Display
 
@@ -149,34 +148,36 @@ The scaffolding defines these boundaries as headers with stubs, so each core com
 
 ## 4. Data Flow and Instrumentation
 
-The initial architecture will use two threads within a single process.
+The architecture uses two threads within a single process.
 
 The producer thread reads and parses market data, then publishes events to the ring buffer. The consumer thread retrieves events and records latency measurements.
 
-Each event will contain sufficient metadata to measure its journey through the pipeline.
+Each event carries sufficient metadata to measure its journey through the pipeline.
 
 ### Timestamp Instrumentation
 
-The following timestamps will be recorded:
+The following timestamps are recorded:
 
 | Timestamp | Description |
 |---|---|
 | T0 | Feed simulator releases the message (input becomes available to the parser) |
 | T1 | Parsing begins |
 | T2 | Parsing completes |
-| T3 | Event is published to the ring buffer |
-| T4 | Event is consumed by the monitoring thread |
+| T3 | Event is published to the queue (taken immediately before the push that succeeds) |
+| T4 | Event is consumed by the monitoring thread (taken immediately after the pop succeeds) |
 
-The following latency measurements will be calculated:
+T0–T3 travel inside the `Event`. T4 is passed to the monitor separately. When the queue is full and the producer spins, T3 is retaken before each attempt, so the wait counts as publishing latency and queue latency covers only time spent inside the queue.
+
+The following latency measurements are calculated:
 
 - **Parsing latency:** T2 - T1
 - **Publishing latency:** T3 - T2
 - **Queue latency:** T4 - T3
 - **End-to-end pipeline latency:** T4 - T0
 
-Use a monotonic clock such as `std::chrono::steady_clock`. Reading the CPU timestamp counter directly (`rdtsc`) is a possible later experiment once the baseline works.
+All timestamps come from the monotonic `std::chrono::steady_clock`, stored as `int64_t` nanoseconds. Reading the CPU timestamp counter directly (`rdtsc`) is a possible later experiment once the baseline works.
 
-End-to-end latency should be measured directly for each event rather than estimated by adding individual stage percentiles.
+End-to-end latency is measured directly for each event rather than estimated by adding individual stage percentiles.
 
 ## 5. Performance Statistics
 
@@ -192,13 +193,13 @@ The system will report:
 - p90.
 - p99.
 - p99.9.
-- p99.99, if sufficient samples are available.
+- p99.99 (only meaningful with at least 10,000 samples; the console report says so when there are fewer).
 - Maximum latency.
-- Standard deviation.
+- Standard deviation (population).
 
 Particular emphasis will be placed on p99 and p99.9 latency.
 
-The implementation should support collecting individual latency samples into preallocated storage and calculating exact empirical percentiles after the benchmark completes.
+Individual latency samples are collected into preallocated storage, and exact empirical percentiles are calculated after the benchmark completes. Percentiles use the nearest-rank definition: pN is the ceil(N/100 × count)-th smallest sample, so every reported percentile is a latency that was actually measured.
 
 ### 5.2 Throughput
 
@@ -249,7 +250,7 @@ Measure:
 
 ### Experiment 2: False Sharing
 
-Compare ring buffer implementations with and without cache-line separation of producer and consumer indices.
+Compare ring buffer implementations with and without cache-line separation of producer and consumer indices (`--queue spsc` and `--queue spsc-shared`).
 
 Investigate the effect on throughput and tail latency.
 
@@ -275,7 +276,7 @@ Investigate:
 
 ### Experiment 5: Batch Processing
 
-Compare publishing and consuming individual events against processing batches of events.
+Compare publishing and consuming individual events against processing batches of events. The queues have no batched operations yet, so this needs an implementation first.
 
 Investigate the tradeoff between throughput and individual-event latency.
 
@@ -283,13 +284,13 @@ Investigate the tradeoff between throughput and individual-event latency.
 
 Compare benchmark results with and without CPU affinity.
 
-Investigate scheduling variability, CPU migrations, and latency consistency. Requires Linux (`taskset`, `pthread_setaffinity_np`); macOS treats affinity only as a hint.
+Investigate scheduling variability, CPU migrations, and latency consistency. Requires Linux (`--producer-cpu` and `--consumer-cpu` use `pthread_setaffinity_np`); pinning is a no-op on macOS.
 
 ## 7. Technologies and Tools
 
 **Language and build system**
 - C++20
-- CMake, with presets for `debug`, `release`, `asan` (Address + UndefinedBehavior sanitizers), and `tsan`
+- CMake, with presets for `debug`, `release`, `bench` (`-march=native`, no tests), `asan` (Address + UndefinedBehavior sanitizers), and `tsan`
 - Compiled with both GCC and Clang
 
 **Concurrency and memory management**
@@ -318,7 +319,7 @@ Investigate scheduling variability, CPU migrations, and latency consistency. Req
 - Google Benchmark for microbenchmarks (optional, benchmark phase)
 
 **Continuous integration**
-- GitHub Actions on Ubuntu: build and test with GCC and Clang, plus the ASan/UBSan and TSan presets, on every pull request
+- GitHub Actions on Ubuntu: build and test the `release`, `asan`, and `tsan` presets with both GCC and Clang, on every pull request and every push to `main`
 
 **Reporting**
 - Python 3 with pandas and matplotlib for plots
@@ -338,7 +339,7 @@ Production trading systems run almost exclusively on Linux, so the benchmark pha
 - Source: NASDAQ's free historical TotalView-ITCH 5.0 files at <https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH> (one full trading day per file, 3.5 to 18 GB gzipped).
 - Default file: `07302019.NASDAQ_ITCH50.gz` (about 3.7 GB gzipped), one of the smallest full days.
 - Specification: [Nasdaq TotalView-ITCH 5.0](https://nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHspecification.pdf).
-- Data files live in `data/` and are never committed (`.gitignore`). A small fixture produced by the slice tool is committed for tests and CI if its size allows; otherwise tests use synthetic messages.
+- Data files live in `data/` and are never committed (`.gitignore`). Unit tests and CI use synthetic messages; `scripts/check_real_data.sh` runs the same suite plus extra checks against a real file.
 
 ### 7.3 Repository Layout
 
@@ -356,7 +357,8 @@ markettick/
 │   └── report/              # console table and CSV output
 ├── apps/                    # markettick (pipeline runner), itch-tool (info, slice, replay)
 ├── tests/                   # GoogleTest suites per component
-├── scripts/                 # plotting, perf helper, experiments/ (one script per experiment)
+├── scripts/                 # plotting, perf helper, real-data checks, experiments/ (experiment 1 template;
+│                            #   benchmarks.md has the commands for the others)
 ├── docker/                  # Linux dev container
 ├── data/                    # ITCH files (git-ignored)
 └── .github/workflows/       # CI
@@ -423,17 +425,17 @@ If implementation takes longer than expected, reduce the number of supported mes
 
 The project is considered complete when the following deliverables are available:
 
-- [ ] Feed simulator replaying historical ITCH data paced by real timestamps, with speed-up and unpaced modes.
-- [ ] CI passing on Linux with GCC, Clang, and sanitizer builds.
-- [ ] Binary market data parser supporting selected ITCH message types.
-- [ ] Custom SPSC ring buffer with correct atomic synchronization.
-- [ ] Unit and stress tests for the ring buffer.
-- [ ] Producer-consumer pipeline processing historical market data.
-- [ ] Mutex-based queue implementation for comparison.
-- [ ] Per-stage latency instrumentation.
-- [ ] End-to-end latency measurements.
-- [ ] p50, p90, p99, p99.9, and maximum latency reporting.
-- [ ] Throughput and queue utilization statistics.
+- [x] Feed simulator replaying historical ITCH data paced by real timestamps, with speed-up and unpaced modes.
+- [x] CI passing on Linux with GCC, Clang, and sanitizer builds.
+- [x] Binary market data parser supporting selected ITCH message types.
+- [x] Custom SPSC ring buffer with correct atomic synchronization.
+- [x] Unit and stress tests for the ring buffer.
+- [x] Producer-consumer pipeline processing historical market data.
+- [x] Mutex-based queue implementation for comparison.
+- [x] Per-stage latency instrumentation.
+- [x] End-to-end latency measurements.
+- [x] p50, p90, p99, p99.9, and maximum latency reporting.
+- [x] Throughput and queue utilization statistics.
 - [ ] Reproducible benchmark suite.
 - [ ] At least three documented performance experiments.
 - [ ] Linux profiling results from a bare-metal machine.

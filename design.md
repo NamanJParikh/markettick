@@ -57,7 +57,14 @@ I'm using C++20, so `std::byteswap` isn't available, hence the usage of builtin 
 
 ## Queue
 
-### mutex_queue.hpp
+### Shared by both queues
+
+**Runtime capacity**
+
+The capacity is a constructor argument rather than a template parameter, so `--capacity` can
+change it without recompiling. The storage is a single heap allocation made at construction.
+Capacity must be a power of two (checked in the constructor), which lets `index & mask` replace
+a modulo.
 
 **Monotonic indices**
 
@@ -66,11 +73,85 @@ and efficient way to handle a circular buffer. It provides clear invariants, str
 for implementing each method, and removes any need for an extra unused space, extra count
 field, etc.
 
+### mutex_queue.hpp
+
+This is the baseline for the SPSC comparison, so it is deliberately simple: the same ring as
+above, with one `std::mutex` locked in every operation, including `size_approx()`.
+
 ### spsc_ring_buffer.hpp
+
+**Memory ordering**
+
+Only the producer writes `head_` and only the consumer writes `tail_`, so each thread reads its
+own index with relaxed ordering. It reads the other thread's index with acquire and publishes
+its own with release. That pairing guarantees the consumer sees a fully written element before
+it sees the new `head_`, and the producer only reuses a slot after the consumer is done with it.
+
+`size_approx()` only needs an estimate for statistics, so it uses relaxed loads and returns 0
+if the two reads appear to cross.
 
 **Cache line alignment**
 
-The indices are separated by cache lines by default in this implementation. I also intend
+The indices are separated by cache lines by default in this implementation. They are aligned
+to 128 bytes instead of 64 because Apple M-series cache lines are 128 bytes, and x86 can
+prefetch the adjacent 64-byte line. A `PadIndices` template parameter turns the padding off so
+the effect of false sharing can be measured (`--queue spsc-shared`). I also intend
 to add cached indices so each thread can avoid loading the index the other thread writes
 as much as possible, but I will return to it later to see how much it practically improves
 performance.
+
+## Latency Monitoring
+
+### latency_recorder.hpp
+
+**Preallocated samples**
+
+Every sample is stored instead of being added to a histogram, so the percentiles are exact. The
+cost is 8 bytes per sample. The buffer is sized and zero-filled at construction, so `record()`
+never allocates and the memory has already been touched before the run starts. When the buffer is
+full, samples are dropped and counted rather than growing the buffer mid-run.
+
+`record()` is defined in the header so it can be inlined into the monitor.
+
+### latency_monitor.cpp
+
+**One recorder per interval**
+
+The monitor owns four recorders: parse, publish, queue, and end-to-end. End-to-end needs its own
+because percentiles don't add up. The slowest events in each stage are usually different events,
+so the sum of the stage p99s is not the end-to-end p99.
+
+**Keeping the hot path small**
+
+`on_event()` runs between pops, so any time it takes delays the next pop and shows up as queue
+latency. It does no allocation and no floating-point math. Average occupancy is an integer sum
+that gets divided once in `finish()`.
+
+**Counting missing events**
+
+The producer assigns `seq` to every parsed event, including ones it then drops, so a jump in
+`seq` tells the monitor how many events are missing. Events dropped after the last one consumed
+leave no gap, so the producer's own drop count is the complete one.
+
+All four recorders have the same capacity and fill up together, so `samples_dropped` counts
+events rather than individual samples.
+
+### latency_stats.cpp
+
+**Percentile definition**
+
+Percentiles use nearest-rank: pN is the ceil(N/100 * count)-th smallest sample. Every reported
+percentile is therefore a latency that really occurred, with no interpolation between samples.
+
+**Sorting a copy**
+
+`summarize()` takes a read-only span and sorts its own copy. Sorting in place would save memory,
+but it would reorder the caller's data and force the recorder to have both a const and a
+non-const `samples()`. With a copy, one const `samples()` is enough and the samples stay in
+arrival order. The cost is one temporary copy per stage, made after the run is over.
+
+**Mean and standard deviation**
+
+The sum is an `int64_t`, which holds about 292 years of total latency in nanoseconds, so it is
+exact and overflow isn't a practical concern. The standard deviation is the population version
+(divide by `count`), which is also well defined for a single sample.

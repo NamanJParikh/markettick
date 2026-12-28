@@ -5,8 +5,7 @@
 //
 //   MARKETTICK_ITCH_FILE=data/07302019.NASDAQ_ITCH50 ./build/asan/tests/test_real_data
 //
-// The DISABLED_ tests at the bottom exercise the hand-implemented components on real data; enable
-// them as the parser, queues and monitor are implemented.
+// The tests at the bottom exercise the parser, queues and monitor on real data.
 //
 // Optional: MARKETTICK_ITCH_START / MARKETTICK_ITCH_END (HH:MM[:SS]) choose the replay window used
 // by the slice and replay checks; default 09:30 to 09:31.

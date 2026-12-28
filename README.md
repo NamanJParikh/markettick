@@ -4,10 +4,33 @@ NASDAQ TotalView-ITCH 5.0 market data parser with latency monitoring, in C++20.
 
 A feed simulator replays historical ITCH data paced by its real exchange timestamps. A parser decodes
 each message, a lock-free SPSC ring buffer hands events to a consumer thread, and a monitor measures
-per-stage and end-to-end latency. See [plan.md](plan.md) for the full design.
+per-stage and end-to-end latency. See [plan.md](plan.md) for the full design and
+[design.md](design.md) for the reasoning behind the implementation choices.
 
-> **Status:** scaffolding. The core components (ring buffer, mutex queue, parser, latency recorder and
-> monitor, statistics) are stubs marked `TODO(naman)`.
+> **Status:** the whole pipeline is implemented and tested: parser, both queues, latency monitor and
+> statistics. Next are the benchmarks on bare-metal Linux ([benchmarks.md](benchmarks.md)), so there are no
+> performance results here yet.
+
+## How it works
+
+```
+producer thread                                              consumer thread
+feed simulator ──▶ ITCH parser ──▶ try_push ──▶ [ queue ] ──▶ try_pop ──▶ latency monitor ──▶ report
+      T0            T1      T2        T3                         T4
+```
+
+| Component | Implementation |
+|---|---|
+| **ITCH parser** (`itch_parser`) | Decodes `S`, `A`, `E`, `X` and `D` messages into a fixed-size, trivially copyable `Event`, with the payload in a `std::variant`. A supported message with the wrong length is rejected as malformed before any field is read. Other types are counted and skipped. |
+| **SPSC ring buffer** (`spsc_ring_buffer.hpp`) | Lock-free, with acquire/release atomics. Capacity is a power of two chosen at construction, and storage is allocated once. The two indices sit 128 bytes apart to avoid false sharing; a template parameter turns that off for comparison (`--queue spsc-shared`). |
+| **Mutex queue** (`mutex_queue.hpp`) | The same ring design and interface, guarded by a `std::mutex`. This is the baseline to compare against. |
+| **Latency monitor** (`latency_monitor`) | Runs on the consumer thread for every event. Records four intervals, counts gaps in the sequence numbers, and tracks queue occupancy, without allocating. |
+| **Latency recorder** (`latency_recorder`) | A preallocated sample buffer. The monitor owns one per interval. Once full, it counts further samples as dropped instead of growing. |
+| **Statistics** (`latency_stats`) | After the run, computes min, max, mean, standard deviation, and exact nearest-rank percentiles up to p99.99. |
+
+The four intervals are parse (T2 - T1), publish (T3 - T2), queue (T4 - T3), and end-to-end (T4 - T0). T3 is
+taken just before the push that succeeds, so time spent waiting on a full queue counts as publish
+latency, not queue latency.
 
 ## Building
 
@@ -56,18 +79,15 @@ from a bare-metal Linux machine (plan.md section 7.1).
 
 ## Tests
 
-Tests use GoogleTest, one executable per component in `tests/`. Starter tests for unimplemented
-components are prefixed `DISABLED_`, so they're compiled but skipped. Remove the prefix as you
-implement each piece, or run them early with:
+Tests use GoogleTest, one executable per component in `tests/`. The queue tests run against both queues
+and include a two-thread transfer test. To run one suite, or part of one:
 
 ```sh
-./build/debug/tests/test_queues --gtest_also_run_disabled_tests
-./build/debug/tests/test_queues --gtest_also_run_disabled_tests --gtest_filter='-*TwoThreads*'
+./build/debug/tests/test_latency_monitor
+./build/debug/tests/test_queues --gtest_filter='*TwoThreads*'
 ```
 
-While `try_push`/`try_pop` are still stubs, the two-thread queue test never finishes (the consumer
-waits forever for values that are never pushed), so use the second form, which skips it, until
-both operations work.
+The tests in `test_real_data` are skipped unless a real ITCH file is available (see [Data](#data)).
 
 ## Data
 
@@ -86,9 +106,8 @@ scripts/check_real_data.sh data/07302019.NASDAQ_ITCH50 --full                 # 
 
 `release` reads the whole file; `asan` and `tsan` read a slice of the window (default 09:30-09:35,
 plus the day's S/R preamble), since sanitizers make a full-day scan slow. The real-data tests check
-framing, message types, timestamp order, windowed replay, slicing and paced replay, and (disabled
-until those components exist) that the parser handles every real message and the full pipeline runs
-on real data with both queues. Builds go to `build/realdata-*/`.
+framing, message types, timestamp order, windowed replay, slicing and paced replay, that the parser
+handles every message in the window, and that the full pipeline runs on real data with both queues. Builds go to `build/realdata-*/`.
 
 ## Feed simulator and itch-tool
 
@@ -119,9 +138,8 @@ machine can replay. Expect it to be noisy on macOS and in Docker.
 ## Running the pipeline
 
 `markettick` runs the whole pipeline on an ITCH file and prints latency percentiles per stage,
-throughput, and queue statistics. It needs the core components implemented (it exits with a clear
-message while the queue is still a stub). Use the `release` build here, or `bench` on the benchmark
-machine; `debug` numbers are not meaningful.
+throughput, and queue statistics. Use the `release` build here, or `bench` on the benchmark machine;
+`debug` numbers are not meaningful.
 
 ```sh
 M=build/release/markettick
@@ -132,6 +150,10 @@ $M data/open5m.itch --speed 1 --max-gap 1000 --queue mutex --label mutex-1x \
    --csv results/summary.csv --samples results/mutex-1x.csv  # same, with the mutex queue
 $M data/open5m.itch --queue mutex --capacity 1024 --on-full drop --producer-cpu 2 --consumer-cpu 3
 ```
+
+`--queue` takes `spsc` (the default), `spsc-shared` (the same ring buffer without the padding between its
+indices), or `mutex`. `--on-full` sets what the producer does when the queue is full: `spin` (the
+default) retries until there is space, and `drop` discards the event.
 
 Run `markettick --help` for every option. `--csv` appends one row per run (every setting plus every
 statistic), so a single file collects all variants of an experiment. `--samples` writes raw
@@ -167,7 +189,8 @@ run for each experiment.
 
 ```
 include/markettick/   interfaces: Event, RawMessage, queue concept, components
-src/                  implementations (queue is header-only)
+src/                  implementations (the queues are header-only)
+apps/                 the markettick and itch-tool command-line programs
 tests/                GoogleTest suites
 docker/               Linux dev image
 scripts/              helper scripts

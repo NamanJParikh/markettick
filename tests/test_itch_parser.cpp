@@ -1,5 +1,5 @@
-// Starter tests for the ITCH parser. Messages are built by hand from the spec so each test
-// documents the exact byte layout it expects. Remove DISABLED_ as you implement each type.
+// Tests for the ITCH parser. Messages are built by hand from the spec so each test documents the
+// exact byte layout it expects.
 
 #include <gtest/gtest.h>
 
