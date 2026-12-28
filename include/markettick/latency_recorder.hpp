@@ -31,7 +31,7 @@ public:
         return true;
     }
 
-    [[nodiscard]] std::span<Nanos> samples() noexcept;
+    [[nodiscard]] std::span<const Nanos> samples() const noexcept;
     [[nodiscard]] std::size_t size() const noexcept;
     [[nodiscard]] std::size_t capacity() const noexcept;
     [[nodiscard]] std::uint64_t dropped() const noexcept;

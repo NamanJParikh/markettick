@@ -4,7 +4,9 @@ namespace markettick {
 
 LatencyRecorder::LatencyRecorder(std::size_t capacity) : dropped_(0), size_(0), buf_(capacity) {}
 
-std::span<Nanos> LatencyRecorder::samples() noexcept { return std::span(buf_).subspan(0, size_); }
+std::span<const Nanos> LatencyRecorder::samples() const noexcept {
+    return std::span(buf_).subspan(0, size_);
+}
 
 std::size_t LatencyRecorder::size() const noexcept { return size_; }
 

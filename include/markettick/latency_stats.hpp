@@ -22,10 +22,9 @@ struct LatencySummary {
 };
 
 /// Computes exact empirical statistics over `samples`. Runs after the benchmark, off the hot path.
-/// The span is mutable so the implementation may sort or partition it in place.
 ///
 /// Nearest-rank is used for percentile. pN is the ceil((N/100) * count)-th smallest sample.
 /// Note that stddev is the population version.
-LatencySummary summarize(std::span<Nanos> samples);
+LatencySummary summarize(std::span<const Nanos> samples);
 
 }  // namespace markettick
