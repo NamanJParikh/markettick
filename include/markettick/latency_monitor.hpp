@@ -31,24 +31,20 @@ struct MonitorReport {
 };
 
 /// Consumer-side component: called once per event popped from the queue (plan.md section 3.3).
-///
-/// TODO(naman): implement. Holds one LatencyRecorder per interval, checks seq for gaps, and
-/// tracks queue occupancy. Throughput and queue-full counts come from the producer side and are
-/// combined by the runner.
 class LatencyMonitor {
 private:
-    LatencyRecorder parse_lr;
-    LatencyRecorder publish_lr;
-    LatencyRecorder queue_lr;
-    LatencyRecorder e2e_lr;
+    LatencyRecorder parse_lr_;
+    LatencyRecorder publish_lr_;
+    LatencyRecorder queue_lr_;
+    LatencyRecorder e2e_lr_;
 
-    std::uint64_t events_processed = 0;
-    std::uint64_t expected_seq = 0;
-    std::uint64_t events_missing = 0;
-    std::uint64_t samples_dropped = 0;
+    std::uint64_t events_processed_ = 0;
+    std::uint64_t expected_seq_ = 0;
+    std::uint64_t events_missing_ = 0;
+    std::uint64_t samples_dropped_ = 0;
 
-    double avg_queue_occupancy = 0.0;
-    std::size_t max_queue_occupancy = 0;
+    std::uint64_t total_queue_occupancy_ = 0;
+    std::size_t max_queue_occupancy_ = 0;
 
 public:
     /// `expected_events` sizes the preallocated sample storage.
