@@ -40,6 +40,7 @@ markettick_add_test(test_queues markettick_queue)
 markettick_add_test(test_itch_parser markettick_parser)
 markettick_add_test(test_latency_stats markettick_stats)
 markettick_add_test(test_latency_recorder markettick_monitor)
+markettick_add_test(test_latency_monitor markettick_monitor)
 markettick_add_test(test_feed markettick_feed)
 markettick_add_test(test_pipeline markettick_report)
 
