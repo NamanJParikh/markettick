@@ -160,6 +160,9 @@ passes extra arguments on to every run. It is a template for the other experimen
 one variable changed, each run labelled. Benchmark with the `bench` preset on bare-metal Linux;
 results go to `results/` (git-ignored).
 
+Record the final numbers in [benchmarks.md](benchmarks.md), which has a blank table and the commands to
+run for each experiment.
+
 ## Layout
 
 ```
