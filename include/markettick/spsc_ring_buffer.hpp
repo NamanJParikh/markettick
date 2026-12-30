@@ -84,7 +84,7 @@ private:
     /// Thread safety: only producer writes head_, only consumer writes tail_
     /// Aligning to 128 instead of 64 for Apple M-series cache line and x86 adjacent-line prefetch
     static constexpr std::size_t index_pad = PadIndices ? 128 : alignof(std::atomic<std::size_t>);
-    alignas(index_pad) std::atomic<std::size_t> head_ = 0;
+    alignas(128) std::atomic<std::size_t> head_ = 0;
     alignas(index_pad) std::atomic<std::size_t> tail_ = 0;
 
     static std::size_t checked_capacity(std::size_t capacity) {
