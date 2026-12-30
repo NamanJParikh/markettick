@@ -212,4 +212,4 @@ value, so I'm delegating them to AI.
 The core components, which are the parser, live latency monitoring
 and the data structures powering it, and latency statistics
 calculations are what I'm primarily interested in for this project, 
-so those will all be done my me the old-fashioned way.
+so those will all be done by me the old-fashioned way.
