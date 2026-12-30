@@ -1,5 +1,4 @@
-// Compile-time and smoke checks on the interfaces between components. These pass against the
-// stubs and should keep passing as the real implementations land.
+// Compile-time and smoke checks on the interfaces between components.
 
 #include <gtest/gtest.h>
 

@@ -1,8 +1,4 @@
 // Behaviour every EventQueue must have. Each test runs against both SpscRingBuffer and MutexQueue.
-//
-// Tests prefixed DISABLED_ are starter tests for code that is still a stub. Remove the prefix as
-// you implement each piece (run with --gtest_also_run_disabled_tests to try them early), and add
-// your own: wraparound at index overflow, non-trivial T lifetimes, capacity edge cases, ...
 
 #include <gtest/gtest.h>
 

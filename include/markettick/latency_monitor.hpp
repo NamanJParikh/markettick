@@ -57,8 +57,8 @@ public:
     /// Off the hot path: compute statistics once the run is over.
     MonitorReport finish();
 
-    /// Raw samples for one stage, valid after finish(). Used to write per-sample CSVs for the
-    /// histogram and CDF plots. Order does not matter (finish() may have sorted them).
+    /// Raw samples for one stage, in arrival order. Used to write per-sample CSVs for the
+    /// histogram and CDF plots.
     [[nodiscard]] std::span<const Nanos> samples(Stage stage) const noexcept;
 };
 
