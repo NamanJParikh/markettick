@@ -154,6 +154,26 @@ done
 | max | spin | | | | | | | | |
 | max | drop | | | | | | | | |
 
+If the consumer keeps up even at `max`, the queue never fills and these rows show no saturation.
+`--consumer-work` adds busy work per event on the consumer to force it. Adjust the values around the point
+where "found full" starts to climb.
+
+```sh
+for w in 100 300 1000; do
+  run work$w-spin --speed max --consumer-work $w --on-full spin $PIN
+  run work$w-drop --speed max --consumer-work $w --on-full drop $PIN
+done
+```
+
+| Consumer work (ns) | On full | Events/s | Avg occupancy | Max occupancy | Found full | Dropped | p50 | p99 | p99.9 |
+|---|---|---|---|---|---|---|---|---|---|
+| 100 | spin | | | | | | | | |
+| 100 | drop | | | | | | | | |
+| 300 | spin | | | | | | | | |
+| 300 | drop | | | | | | | | |
+| 1000 | spin | | | | | | | | |
+| 1000 | drop | | | | | | | | |
+
 **What I learned:**
 
 ## Experiment 5: batch processing

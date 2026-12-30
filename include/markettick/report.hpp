@@ -17,12 +17,13 @@ namespace markettick {
 struct RunInfo {
     std::string label;  ///< Free text naming the experiment variant, e.g. "spsc-cap1024".
     std::string input;
-    std::string queue;  ///< "spsc" or "mutex".
+    std::string queue;  ///< "spsc", "spsc-shared" or "mutex".
     std::size_t capacity = 0;
     std::string speed;  ///< "1", "10", "max", ...
     FullPolicy full_policy = FullPolicy::spin;
     int producer_cpu = -1;
     int consumer_cpu = -1;
+    Nanos consumer_work_ns = 0;  ///< Extra consumer work per event (--consumer-work).
 };
 
 /// Everything a report needs from one run.

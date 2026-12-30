@@ -158,7 +158,9 @@ default) retries until there is space, and `drop` discards the event.
 Run `markettick --help` for every option. `--csv` appends one row per run (every setting plus every
 statistic), so a single file collects all variants of an experiment. `--samples` writes raw
 per-event latencies for the distribution plots. `results/` is created if it doesn't exist.
-`--producer-cpu` and `--consumer-cpu` pin threads on Linux only.
+`--producer-cpu` and `--consumer-cpu` pin threads on Linux only; the report warns if a thread could not
+be pinned. `--consumer-work NS` keeps the consumer busy for NS extra nanoseconds per event, to make it
+slower than the producer.
 
 ## Plots, experiments, and profiling
 

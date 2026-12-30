@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <thread>
 
+#include "markettick/cache_line.hpp"
 #include "markettick/clock.hpp"
 #include "markettick/event.hpp"
 #include "markettick/feed_simulator.hpp"
@@ -25,9 +26,14 @@ struct PipelineConfig {
     FullPolicy full_policy = FullPolicy::spin;
     int producer_cpu = -1;  ///< -1 = don't pin.
     int consumer_cpu = -1;
+
+    /// Extra busy work per event on the consumer, in ns, on top of the monitor. Makes the consumer
+    /// slower than the producer so the queue really fills (experiment 4). 0 = none.
+    Nanos consumer_work_ns = 0;
 };
 
-struct ProducerStats {
+/// Updated by the producer for every event, so it must not share a cache line with ConsumerStats.
+struct alignas(kThreadAlign) ProducerStats {
     std::uint64_t published = 0;
     std::uint64_t queue_full = 0;  ///< Events that found the queue full on their first try_push.
     std::uint64_t dropped = 0;     ///< Events discarded under FullPolicy::drop.
@@ -36,7 +42,8 @@ struct ProducerStats {
     bool pinned = false;
 };
 
-struct ConsumerStats {
+/// Updated by the consumer for every event. See ProducerStats.
+struct alignas(kThreadAlign) ConsumerStats {
     std::uint64_t consumed = 0;
     Nanos last_t4 = 0;
     bool pinned = false;
@@ -64,17 +71,23 @@ concept EventSink = requires(M m, const Event& e, Nanos t, std::size_t n) {
 /// Runs the two-thread pipeline (plan.md section 4) to completion:
 ///
 ///   producer thread: feed.next() -> T1 -> parse -> T2 -> seq -> T3 -> try_push
-///   consumer thread: try_pop -> T4 -> monitor.on_event()
+///   consumer thread: try_pop -> T4 -> monitor.on_event() -> optional extra work
 ///
 /// T3 is taken immediately before the successful try_push, so time spent spinning on a full queue
 /// counts as publish latency and the queue stage measures only time spent inside the queue.
 /// Returns once every published event has been consumed.
+///
+/// `feed` and `parser` are written by the producer and `monitor` by the consumer, for every event.
+/// For meaningful latency numbers the caller must keep them, and `queue`, on separate cache lines
+/// (see CacheIsolated).
 template <typename Q, MessageParser P, EventSink M>
     requires EventQueue<Q, Event>
 PipelineResult run_pipeline(FeedSimulator& feed, P& parser, Q& queue, M& monitor,
                             const PipelineConfig& config = {}) {
     PipelineResult result;
-    std::atomic<bool> producer_done{false};
+    // An idle consumer polls producer_done, so keep it away from the producer's locals below.
+    CacheIsolated<std::atomic<bool>> producer_done_line{false};
+    std::atomic<bool>& producer_done = producer_done_line.value;
     std::atomic<bool> consumer_ready{false};
 
     std::thread consumer([&] {
@@ -82,21 +95,27 @@ PipelineResult run_pipeline(FeedSimulator& feed, P& parser, Q& queue, M& monitor
         if (config.consumer_cpu >= 0) stats.pinned = pin_current_thread(config.consumer_cpu);
         consumer_ready.store(true, std::memory_order_release);
 
+        const Nanos work_ns = config.consumer_work_ns;
         Event ev;
+        const auto handle_event = [&] {
+            const Nanos t4 = now_ns();
+            monitor.on_event(ev, t4, queue.size_approx());
+            ++stats.consumed;
+            stats.last_t4 = t4;
+            if (work_ns > 0) {
+                const Nanos until = now_ns() + work_ns;
+                while (now_ns() < until) {
+                }
+            }
+        };
         while (true) {
             if (queue.try_pop(ev)) {
-                const Nanos t4 = now_ns();
-                monitor.on_event(ev, t4, queue.size_approx());
-                ++stats.consumed;
-                stats.last_t4 = t4;
+                handle_event();
             } else if (producer_done.load(std::memory_order_acquire)) {
                 // The producer finished before this failed pop began, so if the queue is still
                 // empty now, nothing more will arrive.
                 if (!queue.try_pop(ev)) break;
-                const Nanos t4 = now_ns();
-                monitor.on_event(ev, t4, queue.size_approx());
-                ++stats.consumed;
-                stats.last_t4 = t4;
+                handle_event();
             }
         }
     });

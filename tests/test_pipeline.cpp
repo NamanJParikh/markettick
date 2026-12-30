@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <filesystem>
@@ -102,6 +103,12 @@ static_assert(mt::EventQueue<TestQueue<mt::Event>, mt::Event>);
 static_assert(mt::MessageParser<FakeParser>);
 static_assert(mt::EventSink<RecordingMonitor>);
 
+// Each thread's counters own whole cache lines, so the threads don't slow each other down.
+static_assert(sizeof(mt::ProducerStats) % mt::kThreadAlign == 0);
+static_assert(sizeof(mt::ConsumerStats) % mt::kThreadAlign == 0);
+static_assert(offsetof(mt::PipelineResult, consumer) % mt::kThreadAlign == 0);
+static_assert(sizeof(mt::CacheIsolated<char>) == mt::kThreadAlign);
+
 TEST(Pipeline, DeliversEverySupportedEventInOrderWithOrderedTimestamps) {
     const auto data = stream(5000, 7, 3);
     mt::FeedSimulator feed(data, unpaced());
@@ -167,6 +174,23 @@ TEST(Pipeline, DropPolicyDropsWhenFullAndAccountsForEveryEvent) {
     EXPECT_LE(gaps, r.producer.dropped);
 }
 
+TEST(Pipeline, ConsumerWorkSlowsTheConsumerAndFillsTheQueue) {
+    const auto data = stream(500, 0, 0);
+    mt::FeedSimulator feed(data, unpaced());
+    FakeParser parser;
+    TestQueue<mt::Event> queue(4);
+    RecordingMonitor monitor;
+
+    mt::PipelineConfig cfg;
+    cfg.consumer_work_ns = 5'000;
+    const auto r = mt::run_pipeline(feed, parser, queue, monitor, cfg);
+
+    EXPECT_EQ(r.consumer.consumed, 500u);
+    EXPECT_GT(r.producer.queue_full, 0u);
+    // Work happens after each event's T4, so 499 gaps lie between the first and last T4.
+    EXPECT_GE(monitor.seen.back().t4 - monitor.seen.front().t4, 499 * cfg.consumer_work_ns);
+}
+
 TEST(Pipeline, EmptyFeedTerminates) {
     std::vector<std::byte> empty;
     mt::FeedSimulator feed(empty, unpaced());
@@ -211,6 +235,18 @@ TEST(Report, PrintsAllStagesAndWritesCsvHeaderOnce) {
     const auto commas = [](const std::string& s) { return std::count(s.begin(), s.end(), ','); };
     EXPECT_EQ(commas(lines[1]), commas(lines[0]));
     std::filesystem::remove(path);
+}
+
+TEST(Report, WarnsForEachThreadThatWasNotPinned) {
+    mt::RunResult r;
+    r.info.producer_cpu = 2;
+    r.info.consumer_cpu = 3;
+    r.pipeline.producer.pinned = true;  // only the consumer failed
+
+    std::ostringstream text;
+    mt::print_report(text, r);
+    EXPECT_EQ(text.str().find("producer not pinned"), std::string::npos);
+    EXPECT_NE(text.str().find("consumer not pinned to CPU 3"), std::string::npos);
 }
 
 TEST(Report, WritesSamplesInLongFormat) {

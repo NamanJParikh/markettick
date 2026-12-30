@@ -12,6 +12,7 @@
 //   --on-full spin|drop                producer behaviour on a full queue  (default spin)
 //   --producer-cpu N                   pin the producer thread (Linux)
 //   --consumer-cpu N                   pin the consumer thread (Linux)
+//   --consumer-work NS                 extra busy work per event on the consumer (default 0)
 //   --label NAME                       name for this run in reports
 //   --csv PATH                         append a summary row to PATH
 //   --samples PATH                     write raw per-event latencies to PATH
@@ -19,10 +20,12 @@
 #include <cstdlib>
 #include <iostream>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 
+#include "markettick/cache_line.hpp"
 #include "markettick/feed_simulator.hpp"
 #include "markettick/itch_framing.hpp"
 #include "markettick/itch_parser.hpp"
@@ -44,6 +47,7 @@ namespace {
            "X|max]\n"
            "                       [--start T] [--end T] [--count N] [--max-gap MS]\n"
            "                       [--on-full spin|drop] [--producer-cpu N] [--consumer-cpu N]\n"
+           "                       [--consumer-work NS]\n"
            "                       [--label NAME] [--csv PATH] [--samples PATH]\n";
     std::exit(code);
 }
@@ -59,12 +63,22 @@ struct Options {
     [[nodiscard]] bool has(const std::string& k) const { return kv.contains(k); }
 };
 
+const std::set<std::string, std::less<>> kKnownOptions = {
+    "queue",   "capacity",     "speed",        "start",         "end",   "count", "max-gap",
+    "on-full", "producer-cpu", "consumer-cpu", "consumer-work", "label", "csv",   "samples",
+};
+
 Options parse_options(int argc, char** argv) {
     Options o;
     for (int i = 1; i < argc; ++i) {
         std::string_view a = argv[i];
         if (a == "-h" || a == "--help") usage(0);
         if (a.starts_with("--")) {
+            // A typo must not silently run (and record) a different configuration.
+            if (!kKnownOptions.contains(a.substr(2))) {
+                std::cerr << "markettick: unknown option " << a << "\n";
+                usage(2);
+            }
             if (i + 1 >= argc) usage(2);
             o.kv[std::string(a.substr(2))] = argv[++i];
         } else if (o.file.empty()) {
@@ -110,20 +124,27 @@ ReplayExtent measure_extent(std::span<const std::byte> data, const mt::FeedConfi
 template <typename Q>
 mt::RunResult run(const Options& o, mt::MappedFile& file, const mt::FeedConfig& feed_cfg,
                   const ReplayExtent& extent, mt::RunInfo info) {
-    Q queue(info.capacity);
+    // The producer writes feed and parser, the consumer writes monitor, and both use the queue, for
+    // every event. Without isolation they can share cache lines, depending on the stack layout.
+    mt::CacheIsolated<Q> queue_line{Q(info.capacity)};
+    Q& queue = queue_line.value;
     if (queue.capacity() == 0) {
         throw std::runtime_error("the " + info.queue +
                                  " queue reports capacity 0: it is not implemented yet");
     }
 
-    mt::ItchParser parser;
-    mt::LatencyMonitor monitor(extent.messages);
-    mt::FeedSimulator feed(file.bytes(), feed_cfg);
+    mt::CacheIsolated<mt::ItchParser> parser_line{};
+    mt::CacheIsolated<mt::LatencyMonitor> monitor_line{mt::LatencyMonitor(extent.messages)};
+    mt::CacheIsolated<mt::FeedSimulator> feed_line{mt::FeedSimulator(file.bytes(), feed_cfg)};
+    mt::ItchParser& parser = parser_line.value;
+    mt::LatencyMonitor& monitor = monitor_line.value;
+    mt::FeedSimulator& feed = feed_line.value;
 
     mt::PipelineConfig pc;
     pc.full_policy = info.full_policy;
     pc.producer_cpu = info.producer_cpu;
     pc.consumer_cpu = info.consumer_cpu;
+    pc.consumer_work_ns = info.consumer_work_ns;
 
     std::cerr << "running " << extent.messages << " messages...\n";
     mt::RunResult r;
@@ -175,6 +196,10 @@ int main(int argc, char** argv) {
         info.full_policy = on_full == "spin" ? mt::FullPolicy::spin : mt::FullPolicy::drop;
         info.producer_cpu = std::stoi(o.get("producer-cpu", "-1"));
         info.consumer_cpu = std::stoi(o.get("consumer-cpu", "-1"));
+        info.consumer_work_ns = std::stoll(o.get("consumer-work", "0"));
+        if (info.consumer_work_ns < 0) {
+            throw std::invalid_argument("--consumer-work must be >= 0");
+        }
 
         mt::MappedFile file(o.file);
         std::cerr << "scanning replay window...\n";
