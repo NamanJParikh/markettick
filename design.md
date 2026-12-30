@@ -100,6 +100,9 @@ It should be noted that I'm benchmarking on an AMD Ryzen 7 7800X3D, which does u
 cache lines. For the sake of simplicity, I am keeping the 128 byte alignment for benchmarking
 at the expense of a slight increase in memory usage.
 
+For the false sharing experiment, `head_` is always aligned and `tail_` is aligned iff
+`PadIndices` is true to ensure false sharing occurs when false.
+
 I also intend to add cached indices so each thread can avoid loading the index the 
 other thread writes as much as possible, but I will return to it later to see how 
 much it practically improves performance.
