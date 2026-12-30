@@ -72,8 +72,14 @@ void print_report(std::ostream& out, const RunResult& r) {
     out << "\n=== markettick run: " << (i.label.empty() ? "(unlabelled)" : i.label) << " ===\n"
         << "input " << i.input << " | queue " << i.queue << " cap " << i.capacity << " | speed "
         << i.speed << " | on full: " << to_string(i.full_policy) << " | cpus " << i.producer_cpu
-        << "/" << i.consumer_cpu
-        << (i.producer_cpu >= 0 && !p.pinned ? " (pinning unavailable)" : "") << "\n\n";
+        << "/" << i.consumer_cpu << " | consumer work " << i.consumer_work_ns << " ns\n";
+    if (i.producer_cpu >= 0 && !p.pinned) {
+        out << "WARNING: producer not pinned to CPU " << i.producer_cpu << "\n";
+    }
+    if (i.consumer_cpu >= 0 && !c.pinned) {
+        out << "WARNING: consumer not pinned to CPU " << i.consumer_cpu << "\n";
+    }
+    out << "\n";
 
     out << "Latency (ns)\n"
         << "  " << std::left << std::setw(12) << "stage" << std::right << std::setw(10) << "count";
@@ -123,6 +129,7 @@ void append_summary_csv(const std::filesystem::path& path, const RunResult& r) {
 
     if (need_header) {
         out << "timestamp,label,input,queue,capacity,speed,full_policy,producer_cpu,consumer_cpu,"
+               "producer_pinned,consumer_pinned,consumer_work_ns,"
                "events,duration_s,events_per_s,mb_per_s,queue_found_full,dropped,missing,"
                "avg_occupancy,max_occupancy,unsupported,malformed,lag_mean_ns,lag_max_ns";
         for (const auto& [name, s] : stages(r.monitor)) {
@@ -139,7 +146,8 @@ void append_summary_csv(const std::filesystem::path& path, const RunResult& r) {
     const auto& m = r.monitor;
     out << iso_now() << ',' << i.label << ',' << i.input << ',' << i.queue << ',' << i.capacity
         << ',' << i.speed << ',' << to_string(i.full_policy) << ',' << i.producer_cpu << ','
-        << i.consumer_cpu << ',' << r.pipeline.consumer.consumed << ',' << r.duration_s() << ','
+        << i.consumer_cpu << ',' << p.pinned << ',' << r.pipeline.consumer.pinned << ','
+        << i.consumer_work_ns << ',' << r.pipeline.consumer.consumed << ',' << r.duration_s() << ','
         << r.events_per_s() << ',' << r.megabytes_per_s() << ',' << p.queue_full << ',' << p.dropped
         << ',' << m.events_missing << ',' << m.avg_queue_occupancy << ',' << m.max_queue_occupancy
         << ',' << p.unsupported << ',' << p.malformed << ',' << r.feed.lag_mean_ns << ','

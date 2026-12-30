@@ -49,3 +49,8 @@ markettick_add_test(test_pipeline markettick_report)
 add_executable(test_real_data test_real_data.cpp)
 target_link_libraries(test_real_data PRIVATE markettick_report GTest::gtest_main)
 gtest_discover_tests(test_real_data DISCOVERY_TIMEOUT 30 PROPERTIES TIMEOUT 1800 LABELS real_data)
+
+# The command line must reject options it doesn't know, or a typo would benchmark the wrong thing.
+add_test(NAME Cli.RejectsUnknownOption COMMAND markettick no-such-file --producer_cpu 2)
+set_tests_properties(Cli.RejectsUnknownOption PROPERTIES
+    PASS_REGULAR_EXPRESSION "unknown option --producer_cpu")
