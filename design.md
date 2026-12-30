@@ -20,11 +20,14 @@ stock price, it makes sense to keep Price(4) unique.
 Based on my research, while a union is marginally more efficent (in both time and space)
 than std::variant, std::variant is significantly easier to work with and more type safe.
 The efficiency gains seem to be very slight, and maintaining correctness is the first
-priority. I'll use std::variant and perhaps reconsider union for efficiency later on.
-Since the variant is tied to the message type, we don't need a separate msg_type field
-in Event. Instead, a constexpr in the extended message info and std::visit are used to
-check the message type. This is slower than a direct single character check, so I may
-return to undo it later.
+priority, so I'll use std::variant. 
+
+Since the variant is tied to the message type, we don't need a separate `msg_type` field 
+in `Event`. Instead, a `constexpr` in the extended message info and std::visit can be used 
+to check the message type. This is slower than a direct single character check, but for 
+the purposes of this project, nothing is being done with the `Event`s, so that doesn't matter.
+It may make sense in a proper deployment to keep the message type despite redundancy for
+better performance when using the parsed data.
 
 **Cache line effects**
 
